@@ -1,0 +1,64 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedInAs(uid) { return request.auth != null && request.auth.uid == uid; }
+    function profile(uid) { return get(/databases/$(database)/documents/users/$(uid)); }
+    function optionalString(item, key, maximum) {
+      return !(key in item) || (item[key] is string && item[key].size() <= maximum);
+    }
+    function validBackup(item) {
+      return item is map && item.size() <= 30
+        && item.keys().hasOnly(['id','date','title','text','description','caption','category','mood','status','completed','tags','startDate','targetDate','deadline','target','color','priority','progress','reflection','createdAt','updatedAt','type','source','url','dreamStatement','why','currentSituation','resources','milestones','monthlyObjective','weeklyAction','dailyAction'])
+        && optionalString(item,'id',180) && optionalString(item,'date',40)
+        && optionalString(item,'title',500) && optionalString(item,'text',50000)
+        && optionalString(item,'description',10000) && optionalString(item,'caption',10000)
+        && optionalString(item,'category',200) && optionalString(item,'mood',200)
+        && optionalString(item,'status',200) && optionalString(item,'target',100)
+        && optionalString(item,'priority',100) && optionalString(item,'reflection',10000)
+        && optionalString(item,'dreamStatement',10000) && optionalString(item,'why',10000)
+        && optionalString(item,'currentSituation',10000) && optionalString(item,'resources',10000)
+        && optionalString(item,'monthlyObjective',10000) && optionalString(item,'weeklyAction',10000)
+        && optionalString(item,'dailyAction',10000)
+        && (!('completed' in item) || item.completed is bool)
+        && (!('progress' in item) || item.progress is number)
+        && (!('tags' in item) || item.tags is list)
+        && (!('milestones' in item) || item.milestones is list);
+    }
+    match /users/{uid} {
+      allow read: if signedInAs(uid);
+      allow create: if signedInAs(uid)
+        && request.resource.data.keys().hasOnly(['displayName','googleName','photoURL','email','cloudBackupEnabled','createdAt','updatedAt'])
+        && request.resource.data.displayName is string && request.resource.data.displayName.size() <= 80
+        && request.resource.data.googleName is string && request.resource.data.googleName.size() <= 120
+        && request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 2048
+        && request.resource.data.email is string && request.resource.data.email.size() <= 320
+        && request.resource.data.cloudBackupEnabled is bool
+        && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
+      allow update: if signedInAs(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','cloudBackupEnabled','updatedAt'])
+        && (!('displayName' in request.resource.data) || (request.resource.data.displayName is string && request.resource.data.displayName.size() <= 80))
+        && (!('cloudBackupEnabled' in request.resource.data) || request.resource.data.cloudBackupEnabled is bool)
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+
+      match /privateBackup/{recordId} {
+        allow read: if signedInAs(uid);
+        allow create, update: if signedInAs(uid) && profile(uid).data.cloudBackupEnabled == true
+          && request.resource.data.keys().hasOnly(['kind','data','updatedAt'])
+          && request.resource.data.kind in ['scripts','affirmations','gratitude','goals','goalPlans','vision']
+          && validBackup(request.resource.data.data)
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if signedInAs(uid);
+      }
+      match /gameSessions/{sessionId} { allow read: if signedInAs(uid); allow write: if false; }
+      match /gardenProgress/{entryId} { allow read: if signedInAs(uid); allow write: if false; }
+      match /gameProgress/{recordId} { allow read: if signedInAs(uid); allow write: if false; }
+      match /bloomPoints/{recordId} { allow read: if signedInAs(uid); allow write: if false; }
+      match /flowerCollection/{recordId} { allow read: if signedInAs(uid); allow write: if false; }
+      match /dailyChallenges/{recordId} { allow read: if signedInAs(uid); allow write: if false; }
+      match /achievements/{recordId} { allow read: if signedInAs(uid); allow write: if false; }
+      match /syncMetadata/{recordId} { allow read: if signedInAs(uid); allow write: if false; }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

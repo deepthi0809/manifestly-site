@@ -1,20 +1,52 @@
-# Manifest & Bloom — Stage 1 web prototype
+# Manifest & Bloom
 
-This workspace currently contains a responsive browser application, not an Expo / React Native project. Stage 1 here updates the product identity, primary navigation, welcome dashboard, and local-only messaging. It does not deliver an installable Android application or SQLite persistence.
+The original static web application remains in the repository root. The native Android app is a separate JavaScript/Expo Router project in `mobile/`.
 
-## Run the prototype
+## Bloom Play in the browser app
 
-Node.js and npm are available, but this static prototype has no package dependencies. Open the folder in VS Code and use Live Server, or run any local static file server. Open `index.html` from the server URL. Browser storage and service workers need a local server for consistent behavior.
+Open the existing browser app and choose **BLOOM PLAY** from the Explore sidebar, the Home feature card, or Home quick access. Its game history, garden entries, completed daily challenge, focus sessions and points are stored separately under `manifestly-bloom-play-v1`; the app's existing `manifestly-v2` journal key is left intact. The PWA cache was versioned to include `bloom-play.js`.
 
-## Current prototype behavior
+## Run on Android
 
-- Main sections: Home, Journal, Manifest, Affirmations, Profile.
-- Additional existing browser sections: Vision board, Gratitude, Goals, Routine, Calendar, Universe Corner, and Settings.
-- Entries are saved to this browser's local storage and remain on this device/browser profile.
-- Use Settings to export a JSON backup or delete locally saved data.
-- Browser local storage is not encrypted. Clearing browser data may remove entries. Export a backup before clearing it.
-- The app has no login, backend, analytics, or cloud sync.
+The current native source includes Firebase and Credential Manager modules, so it must run in a development APK instead of Expo Go. Follow [mobile/AUTH_SETUP.md](mobile/AUTH_SETUP.md) to configure Firebase and build/install the Android development APK.
 
-## Native Android app remains future work
+Build and install the development APK by following `mobile/AUTH_SETUP.md`. The standalone preview APK should be built only after Google sign-in, guest mode, sync and account deletion have passed the device checks; this workspace has not produced an APK.
 
-The requested production direction is Expo with JavaScript, Expo Router, SQLite and offline local persistence. This workspace has not yet been migrated to Expo and does not include native Android builds, SQLite, notifications, biometrics, or EAS configuration. Continue with that migration before treating this as a mobile release.
+## Data transfer from the web app
+
+In the website, open **Settings → Export my journal** and save the JSON file. In the Android app, open **Explore → Settings & backups → Import a JSON backup**, then select that file. Import validates the file, preserves supported fields and dates, stores imported vision-board data images as app-local files, skips exact duplicate backups, and keeps existing conflicting entries without overwriting them. The app reports added and skipped item counts.
+
+The native app stores structured records in SQLite and uses AsyncStorage for the last selected tab. Journal data is local and is not encrypted. Export backups before uninstalling or changing devices; uninstalling or losing the device can remove local data. Music links open Spotify or YouTube Music and require internet access.
+
+The current signature-feature work adds version 2 SQLite tables for mood check-ins, resumable Bloom Journey sessions, goal plans, and routine preferences. On Home, open **The Bloom Journey** to choose 2, 5, 10, or 15 minutes, save progress at each of six stages, skip stages, and return to them later. Dream goals have linked practical plans; Daily routine can be paused or shortened, and its weekly/monthly summary counts days with a checked task without using streaks.
+
+Bloom Play adds an Explore and Home entry point with eight interactive mini-games, an optional local daily challenge, Bloom Points, permanent flower collectibles, and the Gratitude Garden. Version 3 SQLite tables keep game history and scores, preferences, collection unlocks, and saved garden notes on-device. No points or flowers are removed for inactivity. Game preference and reward data are also included in local JSON backups.
+
+## Signature-feature device checks
+
+After dependencies install and the app opens on Android, check the following before treating this release as verified:
+
+- Start a 2-minute Bloom Journey, enter a mood, save for later, close/reopen the app, and confirm the same stage and answer return.
+- Skip a journey stage, visit another stage, then return to the skipped stage and confirm its answer is available. Finish once and verify it appears as completed.
+- Add a dream goal, open **Build a practical plan**, save all plan fields, leave the screen, and reopen it. Edit an existing goal's plan too.
+- In Daily routine, choose a shorter pace, check a task, pause and resume, and confirm weekly/monthly day counts update without a streak or missed-day warning.
+- Reopen the app and confirm routine preferences and the goal plan remain saved.
+
+These Android interaction checks have not been run in this environment. JavaScript/config static validation passed, but runtime and device validation are still required.
+
+## Bloom Play device checks
+
+- Open Bloom Play from both Home and Explore. Confirm all eight games appear under the four categories and each opens its instruction/start screen.
+- Complete a memory round at each difficulty, check matching, move/time, restart and the saved best score; close and reopen the app to confirm history remains.
+- Play through Thought Flip and Dream Match, test right and other choices, explanations, round completion, replay and exit navigation.
+- Save two Gratitude Garden prompts, open the personal garden and verify the notes and flowers remain after restart.
+- Run Focus Sprint at 60 seconds, 2 minutes and 5 minutes; pause, resume and cancel, then complete one task and choose both completion responses.
+- Solve each Affirmation Scramble level using tiles, hint, clear, check and replay. Complete a five-choice Would You Rather round and verify its playful recap. In Calm Corner, pause/resume breathing, pop bubbles, find colour pairs and finish without a timer or score.
+- Complete today's selected challenge twice through navigation; verify the bonus is awarded once, then confirm another date presents a new challenge without removing prior rewards.
+- Earn points across games, verify flowers unlock at their thresholds, inspect collection history, export/import a backup and reopen the app to verify persistence.
+
+The test environment has no `mobile/node_modules` installation or connected Android runtime. Bloom Play received JavaScript parse/import checks, a catalogue check for eight distinct games and four categories, and in-memory SQLite migration/reward/garden checks. Interactive Android play, Metro runtime and restart checks are still required before calling the games device-verified.
+
+## Audit and status
+
+See [MIGRATION_REPORT.md](MIGRATION_REPORT.md) for the existing web screens, data shape, design, gaps and migration plan. The native app has Expo Router tabs, local SQLite storage, additive JSON restore/export, image selection, curated music links and EAS preview configuration. Dependency installation and Android-device testing are still required; do not treat the app as device-verified until navigation, storage, import/export, notification permission and a restart have been checked on Android.

@@ -1,0 +1,25 @@
+{
+  "expo": {
+    "name": "Manifest & Bloom",
+    "slug": "manifestly-bloom",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "newArchEnabled": true,
+    "android": {     
+      "package": "com.manifestly.bloom",
+      "adaptiveIcon": {
+        "backgroundColor": "#211a35"
+      }
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Choose an image for your vision board."
+        }
+      ],
+      "expo-status-bar"
+    ]
+  }
+}

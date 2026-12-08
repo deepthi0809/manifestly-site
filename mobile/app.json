@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "Manifest & Bloom",
+    "slug": "manifestly-bloom",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "scheme": "manifestlybloom",
+    "newArchEnabled": true,
+    "androidStatusBar": { "barStyle": "dark-content", "backgroundColor": "#FFFDF8" },
+    "androidNavigationBar": { "barStyle": "dark-content", "backgroundColor": "#FFFDF8", "enforceContrast": false },
+    "android": {
+      "package": "com.manifestandbloom.app",
+      "versionCode": 1,
+      "permissions": ["READ_MEDIA_IMAGES", "POST_NOTIFICATIONS"],
+      "adaptiveIcon": { "foregroundImage": "./assets/adaptive-icon.png", "backgroundColor": "#51433F" }
+    },
+    "icon": "./assets/icon.png",
+    "splash": { "image": "./assets/splash-icon.png", "resizeMode": "contain", "backgroundColor": "#FFFDF8" },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      ["expo-image-picker", { "photosPermission": "Choose a picture for your vision board." }],
+      ["expo-notifications", { "defaultChannel": "daily-reminders" }],
+      ["expo-splash-screen", { "backgroundColor": "#FFFDF8", "image": "./assets/splash-icon.png", "imageWidth": 180 }]
+    ],
+    "experiments": { "typedRoutes": false }
+  }
+}
