@@ -22,22 +22,35 @@ exports.syncGameSession = onCall({ enforceAppCheck: false }, async request => {
   const user = store.collection('users').doc(uid);
   const session = user.collection('gameSessions').doc(sessionId);
   const day = user.collection('gameProgress').doc(date);
+  const summary = user.collection('gameProgress').doc('summary');
   const points = user.collection('bloomPoints').doc('current');
   return store.runTransaction(async tx => {
     const prior = await tx.get(session);
     if (prior.exists) return { duplicate: true, pointsAwarded: 0 };
-    const [dayState, totalState] = await Promise.all([tx.get(day), tx.get(points)]);
+    const [dayState, totalState, summaryState] = await Promise.all([tx.get(day), tx.get(points), tx.get(summary)]);
     const earnedToday = Math.max(0, Number(dayState.data()?.earned || 0));
     const pointsAwarded = earnedToday < 100 ? 5 : 0;
+    const totalSessions = Math.max(0, Number(summaryState.data()?.totalSessions || 0)) + 1;
+    const newTotal = Math.max(0, Number(totalState.data()?.total || 0)) + pointsAwarded;
+    const achievementCandidates = [
+      { id: 'first-bloom', title: 'First Bloom', unlocked: totalSessions >= 1 },
+      { id: 'playful-ten', title: 'A Little Play Goes a Long Way', unlocked: totalSessions >= 10 },
+      { id: 'bloom-points-100', title: '100 Bloom Points', unlocked: newTotal >= 100 },
+    ];
+    const achievementRefs = achievementCandidates.map(item => user.collection('achievements').doc(item.id));
+    const achievementStates = await Promise.all(achievementRefs.map(ref => tx.get(ref)));
     tx.create(session, { gameId, score, durationSeconds, clientPlayedAt: playedAt, receivedAt: FieldValue.serverTimestamp(), pointsAwarded });
     tx.set(day, { earned: earnedToday + pointsAwarded, sessions: FieldValue.increment(1), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-    tx.set(points, { total: Math.max(0, Number(totalState.data()?.total || 0)) + pointsAwarded, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    tx.set(summary, { totalSessions, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    tx.set(points, { total: newTotal, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     const flowerThresholds = [{ id: 'rose', points: 0 }, { id: 'daisy', points: 10 }, { id: 'tulip', points: 25 }, { id: 'sunflower', points: 45 }, { id: 'lotus', points: 70 }, { id: 'cherry-blossom', points: 100 }];
-    const total = Math.max(0, Number(totalState.data()?.total || 0)) + pointsAwarded;
-    for (const flower of flowerThresholds) if (total >= flower.points) {
+    for (const flower of flowerThresholds) if (newTotal >= flower.points) {
       const ref = user.collection('flowerCollection').doc(flower.id);
       tx.set(ref, { flowerId: flower.id, unlockedAt: FieldValue.serverTimestamp() }, { merge: true });
     }
+    achievementCandidates.forEach((item, index) => {
+      if (item.unlocked && !achievementStates[index].exists) tx.create(achievementRefs[index], { achievementId: item.id, title: item.title, unlockedAt: FieldValue.serverTimestamp() });
+    });
     return { duplicate: false, pointsAwarded };
   });
 });

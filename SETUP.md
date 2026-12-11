@@ -6,6 +6,21 @@ The original static web application remains in the repository root. The native A
 
 Open the existing browser app and choose **BLOOM PLAY** from the Explore sidebar, the Home feature card, or Home quick access. Its game history, garden entries, completed daily challenge, focus sessions and points are stored separately under `manifestly-bloom-play-v1`; the app's existing `manifestly-v2` journal key is left intact. The PWA cache was versioned to include `bloom-play.js`.
 
+## Firebase on the website
+
+The root website now uses the modular Firebase Web SDK from Google's CDN (13.4.0) in `firebase-web.js`. The Firebase Web configuration contains public client identifiers only; it does not contain service-account credentials. The native Expo app remains separate and continues to use `mobile/google-services.json` plus native Firebase modules.
+
+Before deploying the website integration:
+
+1. In Firebase Console → Authentication → Settings, add the deployed website domain under **Authorized domains**. Google sign-in must be enabled for the same Firebase project.
+2. From the repository root, run `firebase login`, then `firebase use --add` and select project `manifest-and-bloom`. Deploy the repository's Firestore rules and callable functions with `firebase deploy --only firestore:rules,functions`. The callable functions award Bloom Play points and achievements on the server; the browser client cannot write reward records directly.
+3. Serve the website from HTTPS (or localhost during development), not by opening `index.html` as a `file://` URL. Modular Firebase imports need a web server and Google popups need an authorized origin.
+4. Open Profile and choose **Continue as guest** to save a display name locally, or **Continue with Google**. Signing in does not move or replace the website's `manifestly-v2` or `manifestly-bloom-play-v1` data. Existing Bloom Play history is associated only after the user explicitly chooses **Associate existing Bloom Play progress** and confirms.
+5. New completed Bloom Play sessions sync for signed-in users through idempotent callable functions. Offline progress is retained in the separate `manifestly-web-cloud-outbox-v1` queue and retried when online or through the Profile retry button. Local game data remains available after sign-out.
+6. Journal and personal content stay local unless the signed-in user explicitly enables **Private journal cloud backup** and then separately clicks **Back up my journal now**. Backups are append-only content-addressed records; repeat backups skip identical data, image data is excluded, and conflicts never overwrite a cloud record. The **Restore backup to this device** action merges missing items only and does not replace local items. Revoking consent stops future upload; it does not delete an already uploaded cloud copy.
+
+The Firestore rules scope reads to the authenticated user's own `/users/{uid}` tree, allow private-backup creation only when the account's `cloudBackupEnabled` flag is true, and deny direct client writes to Bloom Play reward collections. This Firebase project also has native Android configuration described in [mobile/AUTH_SETUP.md](mobile/AUTH_SETUP.md); this web integration does not modify that app or its configuration.
+
 ## Run on Android
 
 The current native source includes Firebase and Credential Manager modules, so it must run in a development APK instead of Expo Go. Follow [mobile/AUTH_SETUP.md](mobile/AUTH_SETUP.md) to configure Firebase and build/install the Android development APK.

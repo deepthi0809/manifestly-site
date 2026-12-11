@@ -8,9 +8,10 @@ service cloud.firestore {
     }
     function validBackup(item) {
       return item is map && item.size() <= 30
-        && item.keys().hasOnly(['id','date','title','text','description','caption','category','mood','status','completed','tags','startDate','targetDate','deadline','target','color','priority','progress','reflection','createdAt','updatedAt','type','source','url','dreamStatement','why','currentSituation','resources','milestones','monthlyObjective','weeklyAction','dailyAction'])
+        && item.keys().hasOnly(['id','date','title','statement','text','description','caption','category','mood','status','completed','tags','startDate','targetDate','deadline','target','color','priority','progress','reflection','createdAt','updatedAt','type','source','url','dreamStatement','why','currentSituation','resources','milestones','monthlyObjective','weeklyAction','dailyAction','intention','method','routines','checks'])
         && optionalString(item,'id',180) && optionalString(item,'date',40)
         && optionalString(item,'title',500) && optionalString(item,'text',50000)
+        && optionalString(item,'statement',10000) && optionalString(item,'intention',10000)
         && optionalString(item,'description',10000) && optionalString(item,'caption',10000)
         && optionalString(item,'category',200) && optionalString(item,'mood',200)
         && optionalString(item,'status',200) && optionalString(item,'target',100)
@@ -22,7 +23,10 @@ service cloud.firestore {
         && (!('completed' in item) || item.completed is bool)
         && (!('progress' in item) || item.progress is number)
         && (!('tags' in item) || item.tags is list)
-        && (!('milestones' in item) || item.milestones is list);
+        && (!('milestones' in item) || item.milestones is list)
+        && (!('method' in item) || item.method is map)
+        && (!('routines' in item) || item.routines is map)
+        && (!('checks' in item) || item.checks is map);
     }
     match /users/{uid} {
       allow read: if signedInAs(uid);
@@ -43,9 +47,9 @@ service cloud.firestore {
 
       match /privateBackup/{recordId} {
         allow read: if signedInAs(uid);
-        allow create, update: if signedInAs(uid) && profile(uid).data.cloudBackupEnabled == true
+        allow create: if signedInAs(uid) && profile(uid).data.cloudBackupEnabled == true
           && request.resource.data.keys().hasOnly(['kind','data','updatedAt'])
-          && request.resource.data.kind in ['scripts','affirmations','gratitude','goals','goalPlans','vision']
+          && request.resource.data.kind in ['scripts','affirmations','gratitude','goals','goalPlans','vision','boards','preferences']
           && validBackup(request.resource.data.data)
           && request.resource.data.updatedAt == request.time;
         allow delete: if signedInAs(uid);
