@@ -1,15 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ScrollView, Text, TextInput, View, Pressable, StyleSheet } from 'react-native';
 import { router } from 'expo-router';
 import { Button, Card, Empty, PageHeader, SectionTitle } from '../../components/UI';
 import { saveSetting } from '../../lib/db';
 import { useStore } from '../../lib/useStore';
 import { colors, type } from '../../lib/theme';
+import { getLocalProfile } from '../../lib/account';
 
 const shortcuts=[['gratitude','Gratitude','❀'],['affirmations','Affirmations','♡'],['goals','Dream goals','☆'],['vision','Vision board','✧'],['routine','Daily routine','☾'],['calendar','Calendar','▦']];
-export default function Home(){const {state,refresh}=useStore(),[intention,setIntention]=useState(null);if(!state)return <View style={st.loading}><Text style={st.brand}>manifest & bloom</Text></View>;const current=intention===null?state.intention:intention;const save=async()=>{await saveSetting('intention',current);await refresh()};return <ScrollView contentContainerStyle={st.page}>
+export default function Home(){const {state,refresh}=useStore(),[intention,setIntention]=useState(null),[profile,setProfile]=useState(null);useEffect(()=>{getLocalProfile().then(setProfile).catch(()=>{})},[]);if(!state)return <View style={st.loading}><Text style={st.brand}>manifest & bloom</Text></View>;const current=intention===null?state.intention:intention;const greeting=profile?.preferredName?`Welcome, ${profile.preferredName}. Your space of growth awaits.`:'Welcome to your space of growth.';const save=async()=>{await saveSetting('intention',current);await refresh()};return <ScrollView contentContainerStyle={st.page}>
  <View style={st.top}><Text style={st.brand}>manifest & bloom</Text><Text style={st.date}>{new Date().toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</Text></View>
- <View style={st.hero}><Text style={st.eyebrow}>A LITTLE SPACE FOR BIG DREAMS</Text><Text style={st.heroTitle}>Welcome to your space of growth.</Text><Text style={st.heroText}>Dream it. Write it. Believe it. Become it.</Text><Text style={st.heroText}>Take a breath. Choose one small, meaningful step towards the life you are creating.</Text></View>
+ <View style={st.hero}><Text style={st.eyebrow}>A LITTLE SPACE FOR BIG DREAMS</Text><Text style={st.heroTitle}>{greeting}</Text><Text style={st.heroText}>Dream it. Write it. Believe it. Become it.</Text><Text style={st.heroText}>Take a breath. Choose one small, meaningful step towards the life you are creating.</Text></View>
  <Card style={st.bloom}><Text style={st.bloomEyebrow}>THE BLOOM JOURNEY</Text><Text style={st.bloomTitle}>Dream it. Understand it. Build it.</Text><Text style={st.note}>A gentle guided moment for how you feel, what you hope for, and one action you can take.</Text><Button title={state.bloomJourney?.some(x=>x.status==='in_progress')?'Continue your journey':'Begin a gentle check-in'} primary onPress={()=>router.push('/journey')}/></Card>
  <Card style={st.play}><Text style={st.bloomEyebrow}>A LITTLE PLAY, A LITTLE GROWTH</Text><Text style={st.bloomTitle}>Bloom Play</Text><Text style={st.note}>Quick, gentle mini-games for curiosity, focus and joy.</Text><Button title="Explore the games" primary onPress={()=>router.push('/play')}/></Card>
  <View style={st.metrics}>{[[state.scripts.length,'Journal entries'],[state.affirmations.length,'Affirmations'],[state.goals.length,'Dream goals']].map(([n,l])=><Card key={l} style={st.metric}><Text style={st.count}>{n}</Text><Text style={st.metricLabel}>{l}</Text></Card>)}</View>

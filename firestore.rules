@@ -3,12 +3,16 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedInAs(uid) { return request.auth != null && request.auth.uid == uid; }
     function profile(uid) { return get(/databases/$(database)/documents/users/$(uid)); }
+    function validPreferredName(value) {
+      return value is string && value.size() <= 40
+        && value.matches('^[\\p{L}\\p{M}]+( [\\p{L}\\p{M}]+)*$');
+    }
     function optionalString(item, key, maximum) {
       return !(key in item) || (item[key] is string && item[key].size() <= maximum);
     }
     function validBackup(item) {
       return item is map && item.size() <= 30
-        && item.keys().hasOnly(['id','date','title','statement','text','description','caption','category','mood','status','completed','tags','startDate','targetDate','deadline','target','color','priority','progress','reflection','createdAt','updatedAt','type','source','url','dreamStatement','why','currentSituation','resources','milestones','monthlyObjective','weeklyAction','dailyAction','intention','method','routines','checks'])
+        && item.keys().hasOnly(['id','date','title','statement','text','description','caption','category','mood','status','completed','done','tags','startDate','targetDate','deadline','target','color','priority','progress','reflection','createdAt','updatedAt','type','source','url','dreamStatement','why','currentSituation','resources','milestones','monthlyObjective','weeklyAction','dailyAction','intention','method','routines','checks'])
         && optionalString(item,'id',180) && optionalString(item,'date',40)
         && optionalString(item,'title',500) && optionalString(item,'text',50000)
         && optionalString(item,'statement',10000) && optionalString(item,'intention',10000)
@@ -21,6 +25,7 @@ service cloud.firestore {
         && optionalString(item,'monthlyObjective',10000) && optionalString(item,'weeklyAction',10000)
         && optionalString(item,'dailyAction',10000)
         && (!('completed' in item) || item.completed is bool)
+        && (!('done' in item) || item.done is bool)
         && (!('progress' in item) || item.progress is number)
         && (!('tags' in item) || item.tags is list)
         && (!('milestones' in item) || item.milestones is list)
@@ -32,7 +37,7 @@ service cloud.firestore {
       allow read: if signedInAs(uid);
       allow create: if signedInAs(uid)
         && request.resource.data.keys().hasOnly(['displayName','googleName','photoURL','email','cloudBackupEnabled','createdAt','updatedAt'])
-        && request.resource.data.displayName is string && request.resource.data.displayName.size() <= 80
+        && validPreferredName(request.resource.data.displayName)
         && request.resource.data.googleName is string && request.resource.data.googleName.size() <= 120
         && request.resource.data.photoURL is string && request.resource.data.photoURL.size() <= 2048
         && request.resource.data.email is string && request.resource.data.email.size() <= 320
@@ -40,7 +45,7 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time && request.resource.data.updatedAt == request.time;
       allow update: if signedInAs(uid)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName','cloudBackupEnabled','updatedAt'])
-        && (!('displayName' in request.resource.data) || (request.resource.data.displayName is string && request.resource.data.displayName.size() <= 80))
+        && (!('displayName' in request.resource.data) || validPreferredName(request.resource.data.displayName))
         && (!('cloudBackupEnabled' in request.resource.data) || request.resource.data.cloudBackupEnabled is bool)
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;

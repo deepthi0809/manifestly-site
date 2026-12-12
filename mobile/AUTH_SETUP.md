@@ -2,6 +2,11 @@
 
 The app now has a fully local guest path. This source imports native Firebase and Credential Manager modules, so install the development APK even for guest-only testing; Expo Go cannot load these native modules. Google sign-in becomes available after configuring your Firebase project.
 
+## Android package identity
+
+The Firebase-enabled app in `mobile/` is configured as `com.manifestandbloom.app`. The separate legacy project in `native-app/` uses `com.manifestly.bloom`; these are different Android applications. The current ignored `mobile/google-services.json` belongs to Firebase project `manifest-and-bloom` but registers `com.manifestly.bloom`, so it does not match `mobile/` and the configuration guard disables Firebase sign-in for that build. Register `com.manifestandbloom.app` as an Android app in the same Firebase project, download its matching `google-services.json`, and replace the local ignored file before building `mobile/`.
+
+Do not change the package name casually. Android and Google sign-in identify the app by this package plus signing-certificate fingerprints. A package change requires a matching Firebase Android app/config and OAuth setup; on Google Play it creates a different app identity and prevents updates to an existing listing. The legacy `native-app/` package is not an alias for the Firebase-enabled `mobile/` app.
 ## 1. Create the Firebase project
 
 1. In Firebase Console, create or select a project.

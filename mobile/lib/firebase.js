@@ -1,8 +1,9 @@
-import { getAuth, GoogleAuthProvider, signInWithCredential, signOut, onAuthStateChanged } from '@react-native-firebase/auth';
+import { getAuth, GoogleAuthProvider, signInWithCredential, signOut, onAuthStateChanged, updateProfile } from '@react-native-firebase/auth';
 import { getFirestore, doc, getDoc, setDoc, collection, writeBatch, serverTimestamp, getDocs, runTransaction, query, orderBy, limit } from '@react-native-firebase/firestore';
 import { getFunctions, httpsCallable } from '@react-native-firebase/functions';
 import { GoogleOneTapSignIn, isNoSavedCredentialFoundResponse, isSuccessResponse } from 'react-native-nitro-google-signin';
 import Constants from 'expo-constants';
+import ProfileName from './profileName';
 
 const WEB_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID;
 const configured = Boolean(Constants.expoConfig?.extra?.firebaseAndroidConfigured);
@@ -28,10 +29,12 @@ export async function connectGoogleAccount() {
 }
 
 export async function saveCloudProfile(user, localProfile) {
+  const preferredName = ProfileName.normalizePreferredName(localProfile?.preferredName);
+  if (!preferredName) throw new Error(ProfileName.message);
   const ref = doc(getFirestore(), 'users', user.uid);
   const prior = await getDoc(ref);
   const data = {
-    displayName: String(localProfile?.preferredName || user.displayName || 'Bloom').slice(0, 80),
+    displayName: preferredName,
     googleName: String(user.displayName || '').slice(0, 120),
     photoURL: String(user.photoURL || '').slice(0, 2048),
     email: String(user.email || '').slice(0, 320),
@@ -49,7 +52,24 @@ export async function getCloudAccountProfile(uid) {
 }
 
 export async function updateCloudPreferredName(user, preferredName) {
-  await setDoc(doc(getFirestore(), 'users', user.uid), { displayName: String(preferredName).slice(0, 80), updatedAt: serverTimestamp() }, { merge: true });
+  const normalized = ProfileName.normalizePreferredName(preferredName);
+  if (!normalized) throw new Error(ProfileName.message);
+  const current = getAuth().currentUser;
+  if (!current || current.uid !== user.uid) throw new Error('The signed-in account changed. The name was not saved.');
+  const previous = current.displayName || '';
+  const ref = doc(getFirestore(), 'users', user.uid);
+  const prior = await getDoc(ref);
+  await updateProfile(current, { displayName: normalized });
+  try {
+    if (getAuth().currentUser?.uid !== user.uid) throw new Error('The signed-in account changed. The name was not saved.');
+    const timestamp = serverTimestamp();
+    if (prior.exists) await setDoc(ref, { displayName: normalized, updatedAt: timestamp }, { merge: true });
+    else await setDoc(ref, { displayName: normalized, googleName: String(previous).slice(0, 120), photoURL: String(current.photoURL || '').slice(0, 2048), email: String(current.email || '').slice(0, 320), cloudBackupEnabled: false, createdAt: timestamp, updatedAt: timestamp });
+  } catch (error) {
+    await updateProfile(current, { displayName: previous }).catch(() => {});
+    throw error;
+  }
+  return normalized;
 }
 
 export async function setCloudBackupConsent(user, enabled) {

@@ -1,6 +1,6 @@
 // Firebase Web SDK adapter for the static PWA. The Firebase web config is public client config.
 import { initializeApp, getApps, getApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut, updateProfile } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import { getFirestore, doc, getDoc, setDoc, collection, getDocs, query, orderBy, limit, runTransaction, serverTimestamp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-functions.js';
 
@@ -26,13 +26,16 @@ let backupConsent = false;
 let syncRunning = false;
 
 function localProfile() {
-  try { return { preferredName: '', cloudBackup: false, pendingBackupConsent: false, ...JSON.parse(localStorage.getItem(profileKey) || '{}') }; }
-  catch { return { preferredName: '', cloudBackup: false, pendingBackupConsent: false }; }
+  try {
+    const profile = { preferredName: '', cloudBackup: false, pendingBackupConsent: false, mode: '', profileUid: null, ...JSON.parse(localStorage.getItem(profileKey) || '{}') };
+    if (!profile.mode && profile.preferredName && !profile.profileUid && window.ManifestlyProfileName?.isValidPreferredName(profile.preferredName)) profile.mode = 'guest';
+    return profile;
+  } catch { return { preferredName: '', cloudBackup: false, pendingBackupConsent: false, mode: '', profileUid: null }; }
 }
 function storeProfile(value) { localStorage.setItem(profileKey, JSON.stringify({ ...localProfile(), ...value })); }
 function getOutbox() { try { const data = JSON.parse(localStorage.getItem(outboxKey) || '[]'); return Array.isArray(data) ? data : []; } catch { return []; } }
 function setOutbox(items) { localStorage.setItem(outboxKey, JSON.stringify(items)); }
-function emitStatus(status, message = '') { window.dispatchEvent(new CustomEvent('manifestly-firebase-status', { detail: { status, message, user: currentUser ? { uid: currentUser.uid, displayName: currentUser.displayName, email: currentUser.email, photoURL: currentUser.photoURL } : null, profile: { ...localProfile(), cloudBackup: backupConsent } } })); }
+function emitStatus(status, message = '') { window.dispatchEvent(new CustomEvent('manifestly-firebase-status', { detail: { status, message, user: currentUser ? { uid: currentUser.uid, displayName: currentUser.displayName, email: currentUser.email, photoURL: currentUser.photoURL } : null, profile: { ...localProfile(), cloudBackup: currentUser ? backupConsent : false } } })); }
 function describeAuthError(error) {
   if (error?.code === 'auth/unauthorized-domain') {
     const hostname = location.hostname || 'this site';
@@ -59,23 +62,49 @@ async function digestId(kind, value) {
 }
 async function ensureProfile(user) {
   const ref = doc(store, 'users', user.uid);
-  const prior = await getDoc(ref);
   const profile = localProfile();
-  const displayName = String(profile.preferredName || user.displayName || 'Bloom').trim().slice(0, 80) || 'Bloom';
-  if (!prior.exists()) {
-    await setDoc(ref, {
-      displayName, googleName: String(user.displayName || '').slice(0, 120),
-      photoURL: String(user.photoURL || '').slice(0, 2048), email: String(user.email || '').slice(0, 320),
-      cloudBackupEnabled: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
-    });
-    backupConsent = false;
-  } else {
-    backupConsent = prior.data().cloudBackupEnabled === true;
-    if (profile.preferredName && prior.data().displayName !== displayName) {
-    await setDoc(ref, { displayName, updatedAt: serverTimestamp() }, { merge: true });
-    }
+  let prior;
+  try { prior = await getDoc(ref); }
+  catch (error) {
+    const localName = profile.profileUid === user.uid ? window.ManifestlyProfileName?.normalizePreferredName(profile.preferredName) : null;
+    if (localName) { backupConsent = false; emitStatus('offline', 'Signed in offline. Your saved profile and local journal are available.'); return true; }
+    throw error;
   }
-  emitStatus('ready', 'Google account connected. Journal data remains local.');
+  if (auth.currentUser?.uid !== user.uid) return false;
+  if (prior.exists()) {
+    const cloudName = window.ManifestlyProfileName?.normalizePreferredName(prior.data().displayName);
+    if (!cloudName) {
+      backupConsent = prior.data().cloudBackupEnabled === true;
+      storeProfile({ mode: 'google', profileUid: user.uid, preferredName: '' });
+      emitStatus('needs-name', 'Choose a preferred name using letters and spaces only.');
+      return false;
+    }
+    if (user.displayName !== cloudName) await updateProfile(user, { displayName: cloudName });
+    if (auth.currentUser?.uid !== user.uid) return false;
+    backupConsent = prior.data().cloudBackupEnabled === true;
+    storeProfile({ mode: 'google', profileUid: user.uid, preferredName: cloudName });
+    emitStatus('ready', 'Google account connected. Your journal data remains local.');
+    return true;
+  }
+
+  const googleName = window.ManifestlyProfileName?.normalizePreferredName(user.displayName);
+  if (!googleName) {
+    backupConsent = false;
+    storeProfile({ mode: 'google', profileUid: user.uid, preferredName: '' });
+    emitStatus('needs-name', 'Your Google display name needs editing before it can be used here. Choose a preferred name with letters and spaces only.');
+    return false;
+  }
+  await updateProfile(user, { displayName: googleName });
+  if (auth.currentUser?.uid !== user.uid) return false;
+  await setDoc(ref, {
+    displayName: googleName, googleName: String(user.displayName || '').slice(0, 120),
+    photoURL: String(user.photoURL || '').slice(0, 2048), email: String(user.email || '').slice(0, 320),
+    cloudBackupEnabled: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  });
+  backupConsent = false;
+  storeProfile({ mode: 'google', profileUid: user.uid, preferredName: googleName });
+  emitStatus('ready', 'Google account connected. Your journal data remains local.');
+  return true;
 }
 async function sendGameRecord(record, garden = null) {
   if (!currentUser) return false;
@@ -241,6 +270,41 @@ async function setBackupConsent(enabled) {
     : 'Cloud backup consent is off. Existing cloud backups are unchanged.');
   return { pending: false };
 }
+async function updatePreferredName(value) {
+  const preferredName = window.ManifestlyProfileName?.normalizePreferredName(value);
+  if (!preferredName) throw new Error(window.ManifestlyProfileName?.message || 'Please use letters and spaces only.');
+  if (!currentUser) {
+    storeProfile({ mode: 'guest', profileUid: null, preferredName });
+    emitStatus('guest', 'Preferred name saved on this device.');
+    return preferredName;
+  }
+
+  const user = currentUser;
+  const ref = doc(store, 'users', user.uid);
+  const prior = await getDoc(ref);
+  const previousAuthName = user.displayName || '';
+  await updateProfile(user, { displayName: preferredName });
+  try {
+    if (auth.currentUser?.uid !== user.uid) throw new Error('The signed-in account changed. The name was not saved.');
+    if (prior.exists()) {
+      await setDoc(ref, { displayName: preferredName, updatedAt: serverTimestamp() }, { merge: true });
+      backupConsent = prior.data().cloudBackupEnabled === true;
+    } else {
+      await setDoc(ref, {
+        displayName: preferredName, googleName: String(previousAuthName).slice(0, 120),
+        photoURL: String(user.photoURL || '').slice(0, 2048), email: String(user.email || '').slice(0, 320),
+        cloudBackupEnabled: false, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      });
+      backupConsent = false;
+    }
+  } catch (error) {
+    await updateProfile(user, { displayName: previousAuthName }).catch(() => {});
+    throw error;
+  }
+  storeProfile({ mode: 'google', profileUid: user.uid, preferredName });
+  emitStatus('ready', 'Preferred name updated.');
+  return preferredName;
+}
 async function signIn() {
   const provider = new GoogleAuthProvider();
   provider.setCustomParameters({ prompt: 'select_account' });
@@ -251,15 +315,28 @@ async function signIn() {
     throw error;
   }
 }
-async function signOutUser() { await signOut(auth); }
+async function signOutUser() {
+  await signOut(auth);
+  backupConsent = false;
+  storeProfile({ mode: 'signedOut', profileUid: null, cloudBackup: false });
+  emitStatus('signedOut', 'Signed out. Your local journal and game progress remain on this device.');
+}
 
 window.ManifestlyFirebase = {
   ready: true,
   describeAuthError,
+  normalizePreferredName: value => window.ManifestlyProfileName?.normalizePreferredName(value) || null,
   get user() { return currentUser; },
   get profile() { return localProfile(); },
   signIn, signOut: signOutUser,
-  saveGuestName(name) { storeProfile({ preferredName: String(name || '').trim().slice(0, 80) }); emitStatus(currentUser ? 'ready' : 'guest', 'Name saved on this device.'); },
+  saveGuestName(name) {
+    const preferredName = window.ManifestlyProfileName?.normalizePreferredName(name);
+    if (!preferredName) throw new Error(window.ManifestlyProfileName?.message || 'Please use letters and spaces only.');
+    if (currentUser) throw new Error('Sign out before switching this profile to guest mode.');
+    storeProfile({ preferredName, mode: 'guest', profileUid: null, cloudBackup: false });
+    emitStatus('guest', 'Guest profile saved on this device.');
+  },
+  updatePreferredName,
   setBackupConsent, backupLocalData, restoreLocalData, associateExistingProgress,
   retrySync: flushOutbox,
   queueGameRecord(record, garden = null) {
@@ -273,14 +350,15 @@ window.ManifestlyFirebase = {
 
 onAuthStateChanged(auth, async user => {
   currentUser = user;
-  if (!user) { backupConsent = false; emitStatus('guest', navigator.onLine ? 'Using this device as a guest.' : 'Offline guest mode. Your data stays on this device.'); return; }
+  if (!user) { backupConsent = false; const profile = localProfile(); emitStatus(profile.mode === 'signedOut' ? 'signedOut' : 'guest', navigator.onLine ? 'Using this device as a guest.' : 'Offline guest mode. Your data stays on this device.'); return; }
   try {
     emitStatus(navigator.onLine ? 'loading' : 'offline', 'Signed in. Local data is unchanged.');
-    if (navigator.onLine) { await ensureProfile(user); await flushOutbox(); }
+    if (navigator.onLine) { const profileReady = await ensureProfile(user); if (!profileReady) return; await flushOutbox(); }
+    else if (!window.ManifestlyProfileName?.isValidPreferredName(localProfile().preferredName) || localProfile().profileUid !== user.uid) { storeProfile({ mode: 'google', profileUid: user.uid, preferredName: '' }); emitStatus('needs-name', 'Connect to the internet to finish setting your preferred name.'); return; }
     emitStatus(navigator.onLine ? 'ready' : 'offline', navigator.onLine ? 'Google account connected. Journal data remains local.' : 'Signed in offline; queued progress will retry when online.');
-  } catch (error) { emitStatus(navigator.onLine ? 'error' : 'offline', error.message || 'Could not connect to Firebase.'); }
+  } catch (error) { emitStatus(navigator.onLine ? 'error' : 'offline', describeAuthError(error)); }
 });
-getRedirectResult(auth).catch(error => emitStatus('error', error.message || 'Google sign-in could not be completed.'));
+getRedirectResult(auth).catch(error => emitStatus('error', describeAuthError(error)));
 window.addEventListener('online', async () => {
   if (currentUser) {
     try { await ensureProfile(currentUser); await flushOutbox(); }
