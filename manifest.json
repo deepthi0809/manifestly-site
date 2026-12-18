@@ -1,1 +1,123 @@
-{"name":"Manifest & Bloom","short_name":"Manifest & Bloom","start_url":"./","display":"standalone","background_color":"#f7f4fb","theme_color":"#211a35","description":"A gentle, private space for journaling, gratitude and growth.","icons":[]}
+{
+  "id": "/manifestly-site/",
+  "name": "Manifest & Bloom",
+  "short_name": "Manifest & Bloom",
+  "description": "A gentle, private space for journaling, gratitude, affirmations, goals, mood reflection and personal growth.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
+  "orientation": "any",
+  "background_color": "#f7f4fb",
+  "theme_color": "#211a35",
+  "categories": [
+    "lifestyle",
+    "health",
+    "productivity"
+  ],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "screenshots/phone-1-home.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Home dashboard"
+    },
+    {
+      "src": "screenshots/phone-2-mood.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Mood and reflection check-in"
+    },
+    {
+      "src": "screenshots/phone-3-insights.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Growth insights and Monthly Bloom Report"
+    },
+    {
+      "src": "screenshots/phone-4-gratitude.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Gratitude journal"
+    },
+    {
+      "src": "screenshots/phone-5-goals.png",
+      "sizes": "1080x1920",
+      "type": "image/png",
+      "form_factor": "narrow",
+      "label": "Dream goals"
+    },
+    {
+      "src": "screenshots/wide-1-insights.png",
+      "sizes": "1920x1080",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Growth insights on a laptop"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Mood check-in",
+      "short_name": "Mood",
+      "url": "./#mood",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Journal",
+      "short_name": "Journal",
+      "url": "./#script",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Insights & report",
+      "short_name": "Insights",
+      "url": "./#insights",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
+  ],
+  "prefer_related_applications": false
+}

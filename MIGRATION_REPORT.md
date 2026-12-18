@@ -1,3 +1,5 @@
+> **Superseded (17 December 2026).** This report documents the earlier plan to build a separate Expo app in `mobile/`. That app has been retired: Android now uses the website itself, packaged with PWABuilder. See [SETUP.md](SETUP.md). Kept for history only.
+
 # Manifest & Bloom migration audit
 
 ## Scope and preservation

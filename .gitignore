@@ -11,14 +11,15 @@
 *.p12
 *.key
 *.mobileprovision
-mobile/google-services.json
-mobile/GoogleService-Info.plist
-mobile/.env
-mobile/.env.*
-!mobile/.env.example
 functions/.env
 functions/.env.*
 !functions/.env.example
 **/*service-account*.json
 **/*serviceAccount*.json
 .firebase/
+
+# PWABuilder / Bubblewrap signing material (never commit)
+twa/*.keystore
+twa/*.jks
+twa/signing-key-info.txt
+twa/output/

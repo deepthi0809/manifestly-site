@@ -2,11 +2,14 @@ const { onCall, HttpsError } = require('firebase-functions/v2/https');
 const { initializeApp } = require('firebase-admin/app');
 const { getFirestore, FieldValue } = require('firebase-admin/firestore');
 const { getAuth } = require('firebase-admin/auth');
+const { getStorage } = require('firebase-admin/storage');
 
 initializeApp();
 const store = getFirestore();
 const GAME_IDS = new Set(['find-your-bloom','thought-flip','gratitude-garden','focus-sprint','affirmation-scramble','dream-match','would-you-rather','calm-corner']);
 const GARDEN_FLOWERS = new Set(['daisy','rose','tulip','sunflower','lotus','cherry-blossom']);
+// Bounds Firestore writes per account per day; points are already capped at 100/day.
+const MAX_SESSIONS_PER_DAY = 200;
 
 exports.syncGameSession = onCall({ enforceAppCheck: false }, async request => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in to sync game progress.');
@@ -28,8 +31,11 @@ exports.syncGameSession = onCall({ enforceAppCheck: false }, async request => {
     const prior = await tx.get(session);
     if (prior.exists) return { duplicate: true, pointsAwarded: 0 };
     const [dayState, totalState, summaryState] = await Promise.all([tx.get(day), tx.get(points), tx.get(summary)]);
+    if (Number(dayState.data()?.sessions || 0) >= MAX_SESSIONS_PER_DAY) throw new HttpsError('resource-exhausted', 'Daily game sync limit reached. Your progress is safe on this device and will sync tomorrow.');
     const earnedToday = Math.max(0, Number(dayState.data()?.earned || 0));
-    const pointsAwarded = earnedToday < 100 ? 5 : 0;
+    // Keep the daily ceiling exact even if a previously stored counter is not
+    // a multiple of five (for example, after a manual repair or migration).
+    const pointsAwarded = Math.max(0, Math.min(5, 100 - earnedToday));
     const totalSessions = Math.max(0, Number(summaryState.data()?.totalSessions || 0)) + 1;
     const newTotal = Math.max(0, Number(totalState.data()?.total || 0)) + pointsAwarded;
     const achievementCandidates = [
@@ -74,10 +80,23 @@ exports.syncGardenFlower = onCall({ enforceAppCheck: false }, async request => {
 
 exports.deleteMyAccount = onCall({ enforceAppCheck: false, timeoutSeconds: 540 }, async request => {
   if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in before deleting your account.');
+  const authTime = Number(request.auth.token?.auth_time);
+  if (!Number.isFinite(authTime) || Date.now() / 1000 - authTime > 300 || authTime > Date.now() / 1000 + 30) {
+    throw new HttpsError('failed-precondition', 'Reauthenticate within the last five minutes before deleting your account.');
+  }
   const uid = request.auth.uid;
   try {
+    const bucket = getStorage().bucket();
+    const [bucketExists] = await bucket.exists();
+    if (bucketExists) await bucket.deleteFiles({ prefix: `users/${uid}/` });
     await store.recursiveDelete(store.collection('users').doc(uid));
-    await getAuth().deleteUser(uid);
+    try {
+      await getAuth().deleteUser(uid);
+    } catch (error) {
+      // A retry after a partially completed deletion is safe when the Auth
+      // record was already removed by the first attempt.
+      if (error.code !== 'auth/user-not-found') throw error;
+    }
     return { deleted: true };
   } catch (error) {
     console.error('Account deletion failed', { code: error.code || 'unknown' });
