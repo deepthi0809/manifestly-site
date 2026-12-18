@@ -1,50 +1,26 @@
 /* Manifest & Bloom: Reminders & alarms.
    - Personal reminders ("Hi Seetha, it's your journaling time ✨") at times the user chooses.
    - Angel-number affirmations at 11:11 AM, 3:33 PM and 11:11 PM, each optional.
-   - An alarm that plays the user's own music from their device.
-   - A calendar file, so the phone's calendar delivers the reminders when the app is closed.
-   A web app cannot wake itself at a set time, so while the app is open the reminders fire here
-   (notification, message and optional music); when it is closed, the phone's calendar fires them.
-   Everything stays on this device. Loaded before app.js and uses its globals at call time. */
+   - An alarm that plays the user's own music from their device (while the app is open).
+   - Push notifications when the app is closed: the small push server (push-server/) only knows an
+     anonymous push address, the time zone and the reminder times. At each time it sends an empty
+     push; the service worker builds the message from the settings saved on this device.
+   - A calendar file as a backup option.
+   Loaded before app.js and uses its globals at call time. Shared logic is in lib/reminderCore.js. */
 
-const REMINDER_KINDS = {
-  manifestation: { label: 'Manifestation', phrase: "it's your manifestation time", page: '369' },
-  journaling: { label: 'Journaling', phrase: "it's your journaling time", page: 'script' },
-  gratitude: { label: 'Gratitude', phrase: "it's your gratitude time", page: 'gratitude' },
-  affirmation: { label: 'Affirmations', phrase: "it's your affirmation time", page: 'affirm' },
-  vision: { label: 'Vision board', phrase: "it's time to visit your vision board", page: 'vision' },
-  routine: { label: 'Daily routine', phrase: "it's time for your daily routine", page: 'routine' },
-  mood: { label: 'Mood check-in', phrase: 'how are you feeling today?', page: 'mood' },
-  custom: { label: 'My own words', phrase: '', page: 'home' },
-};
-const ANGEL_TIMES = [
-  { time: '11:11', label: '11:11 AM', number: '11:11' },
-  { time: '15:33', label: '3:33 PM', number: '3:33' },
-  { time: '23:11', label: '11:11 PM', number: '11:11' },
-];
-// At least 21 entries, so the 21 weekly calendar events (3 times × 7 days) are all different.
-const GOOD_VIBES = [
-  'I believe in myself.', "I'm worth achieving everything I dream of.", 'I know I achieve what I set my heart on.',
-  'I am enough, exactly as I am.', 'Good things are flowing to me right now.', 'I trust the timing of my life.',
-  'I am becoming the person I am meant to be.', 'My dreams are already on their way to me.', 'I choose peace over worry.',
-  'I am worthy of love, joy and abundance.', 'Every day I grow stronger and wiser.', 'I attract what I believe I deserve.',
-  'I am proud of how far I have come.', 'My energy creates my reality.', 'I deserve every good thing coming my way.',
-  'I am calm, confident and capable.', 'The universe is working in my favour.', 'I welcome miracles into my life.',
-  'I radiate kindness and it returns to me.', 'I am the author of my story.', 'Abundance comes to me easily.',
-  'I honour my pace; I am right on time.', 'My heart is open to beautiful surprises.', 'I can do hard things gently.',
-  'I am grateful for this moment.', 'I release doubt and choose faith.', 'Success is natural to me.',
-  'I am safe, supported and loved.', 'Today I take one brave step.', 'I bloom where I am planted.',
-];
+const { REMINDER_KINDS, ANGEL_TIMES, GOOD_VIBES, validTime, cleanLabel, localDateKey, affirmationFor } = window.ReminderCore;
 const ALARM_SOUND_KEY = 'sound-alarm';
+const REMINDER_CONFIG_KEY = 'reminder-config';   // IndexedDB copy read by the service worker
+const REMINDER_SHOWN_KEY = 'reminder-shown';     // IndexedDB: reminders already shown (page and worker)
+const PUSH_SYNC_KEY = 'manifestly-push-sync-v1'; // localStorage: last schedule sent to the push server
 const MAX_SOUND_BYTES = 25 * 1024 * 1024;
 const MAX_REMINDERS = 12;
 const ALARM_MAX_MS = 2 * 60 * 1000;
 let alarmAudio = null, alarmAudioUrl = '', alarmChimeTimer = null, alarmStopTimer = null, previewAudio = null;
+let pushStatus = { state: 'checking', message: '' }, pushSyncTimer = null, lastMirroredName = null;
 
 /* ---------- State ---------- */
 function newReminderId() { return `rem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`; }
-function validTime(t) { return typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t); }
-function cleanLabel(text) { return String(text || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60); }
 function remindersState() {
   let r = state.reminders;
   if (!r || typeof r !== 'object' || Array.isArray(r)) {
@@ -65,40 +41,26 @@ function remindersState() {
   if (r.sound && (typeof r.sound !== 'object' || typeof r.sound.name !== 'string')) r.sound = null;
   return r;
 }
+function reminderConfig() { const r = remindersState(); return { personal: r.personal, angel: r.angel, name: reminderName() }; }
+// Call after every change to reminders: saves, refreshes the page and updates push notifications.
+function remindersChanged() { save(); render(); scheduleReminderSync(); }
 
 /* ---------- Messages ---------- */
 function reminderName() { return String(firebaseUiState?.profile?.preferredName || '').trim(); }
-function reminderGreeting() { const name = reminderName(); return name ? `Hi ${name}` : 'Hi there'; }
-function reminderMessage(rem) {
-  if (rem.kind === 'custom') return `${reminderGreeting()}, ${rem.label || "it's your me time"} ✨`;
-  return `${reminderGreeting()}, ${REMINDER_KINDS[rem.kind].phrase} ✨`;
-}
-function localDateKey(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
-function dayNumber(dateKey) { const [y, m, d] = dateKey.split('-').map(Number); return Math.floor(Date.UTC(y, m - 1, d) / 86400000); }
-// A different affirmation for each time slot, changing every day.
-function affirmationFor(dateKey, slot) { return GOOD_VIBES[(dayNumber(dateKey) * ANGEL_TIMES.length + slot) % GOOD_VIBES.length]; }
+function reminderGreeting() { return window.ReminderCore.greeting(reminderName()); }
+function reminderMessage(rem) { return window.ReminderCore.messageFor(rem, reminderName()); }
 function formatTime12(t) { const [h, m] = t.split(':').map(Number); return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; }
 
 /* ---------- While the app is open ---------- */
-function minutesOf(t) { const [h, m] = t.split(':').map(Number); return h * 60 + m; }
 // Reminders whose time was within the last 2 minutes and that have not fired yet today.
-function dueReminders(now = new Date()) {
-  const r = remindersState(), date = localDateKey(now), nowMin = now.getHours() * 60 + now.getMinutes();
-  const isDue = t => { const diff = nowMin - minutesOf(t); return diff >= 0 && diff <= 2; };
-  const due = [];
-  for (const rem of r.personal) {
-    const key = `${rem.id}@${date}`;
-    if (rem.enabled && isDue(rem.time) && !r.fired[key]) due.push({ key, title: 'Manifest & Bloom', body: reminderMessage(rem), page: REMINDER_KINDS[rem.kind].page, alarm: rem.alarm, time: rem.time });
-  }
-  ANGEL_TIMES.forEach((a, slot) => {
-    const key = `angel-${a.time}@${date}`;
-    if (r.angel[a.time] && isDue(a.time) && !r.fired[key]) due.push({ key, title: `${a.number} ✦ Good vibes`, body: affirmationFor(date, slot), page: 'affirm', alarm: false, time: a.time });
-  });
-  return due;
-}
-function pruneFired(r, now = new Date()) {
-  const keep = new Set([0, 1, 2].map(n => { const d = new Date(now); d.setDate(d.getDate() - n); return localDateKey(d); }));
-  for (const key of Object.keys(r.fired)) if (!keep.has(key.split('@')[1])) delete r.fired[key];
+function dueReminders(now = new Date()) { return window.ReminderCore.dueReminders(reminderConfig(), now, remindersState().fired, { before: 2, after: 0 }); }
+async function markShownForWorker(keys, now) {
+  if (!MediaStore.available || !keys.length) return;
+  try {
+    const shown = (await MediaStore.get(REMINDER_SHOWN_KEY)) || {};
+    for (const key of keys) shown[key] = true;
+    await MediaStore.put(REMINDER_SHOWN_KEY, { ...window.ReminderCore.pruneFired(shown, now), __last: Date.now() });
+  } catch { /* the worker may show it once more; notifications share a tag, so it replaces */ }
 }
 function checkReminders(now = new Date()) {
   try {
@@ -107,7 +69,8 @@ function checkReminders(now = new Date()) {
     if (!due.length) return [];
     const r = remindersState();
     for (const item of due) r.fired[item.key] = true;
-    pruneFired(r, now); save();
+    r.fired = window.ReminderCore.pruneFired(r.fired, now); save();
+    markShownForWorker(due.map(item => item.key), now);
     for (const item of due) deliverReminder(item);
     return due;
   } catch (error) { console.warn('Reminder check skipped:', error); return []; }
@@ -122,12 +85,72 @@ async function showSystemNotification(title, body, target, tag = 'manifest-bloom
   if (notificationPermission() !== 'granted') return false;
   try {
     const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
-    const options = { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag, data: { page: target || 'home' } };
+    const options = { body, icon: 'icons/icon-192.png', badge: 'icons/icon-192.png', tag, renotify: true, vibrate: [200, 100, 200], data: { page: target || 'home' } };
     if (reg?.showNotification) await reg.showNotification(title, options);
     else new Notification(title, options);
     return true;
   } catch (error) { console.warn('Notification not shown:', error); return false; }
 }
+
+/* ---------- Notifications when the app is closed (push) ---------- */
+function pushSettings() { return window.MANIFESTLY_PUSH || {}; }
+function pushSupported() { return 'serviceWorker' in navigator && 'PushManager' in window && typeof Notification !== 'undefined'; }
+function pushConfigured() { return Boolean(pushSettings().serverUrl && pushSettings().vapidPublicKey); }
+function base64UrlToBytes(text) { const b = atob(String(text).replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(text.length / 4) * 4, '=')); return Uint8Array.from(b, c => c.charCodeAt(0)); }
+function sameKey(buffer, bytes) { if (!buffer) return false; const a = new Uint8Array(buffer); return a.length === bytes.length && a.every((v, i) => v === bytes[i]); }
+// Saves the reminder settings where the service worker can read them (it cannot read localStorage).
+async function writeReminderMirror() {
+  if (!MediaStore.available) return;
+  const config = reminderConfig();
+  lastMirroredName = config.name;
+  try { await MediaStore.put(REMINDER_CONFIG_KEY, { ...config, savedAt: Date.now() }); } catch { /* best effort */ }
+}
+function scheduleReminderSync() { clearTimeout(pushSyncTimer); pushSyncTimer = setTimeout(() => syncReminderSchedule().catch(() => {}), 600); }
+async function pushSubscription(create) {
+  const reg = await navigator.serviceWorker.ready;
+  const key = base64UrlToBytes(pushSettings().vapidPublicKey);
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && !sameKey(sub.options?.applicationServerKey, key)) { await sub.unsubscribe().catch(() => {}); sub = null; }
+  if (!sub && create) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  return sub;
+}
+// Sends this device's reminder times to the push server. Repeats once a day so the server keeps it.
+async function syncReminderSchedule({ force = false } = {}) {
+  await writeReminderMirror();
+  const setStatus = (state, message = '') => { const changed = pushStatus.state !== state || pushStatus.message !== message; pushStatus = { state, message }; if (changed && page === 'reminders') render(); };
+  if (!pushSupported()) return setStatus('unsupported');
+  if (!pushConfigured()) return setStatus('unconfigured');
+  if (notificationPermission() !== 'granted') return setStatus('needs-permission');
+  try {
+    const times = window.ReminderCore.scheduleTimes(reminderConfig());
+    const sub = await pushSubscription(times.length > 0);
+    if (!sub) { localStorage.removeItem(PUSH_SYNC_KEY); return setStatus('on'); }
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    const body = JSON.stringify({ endpoint: sub.endpoint, tz, times });
+    const marker = `${body}|${today()}`;
+    if (!force && localStorage.getItem(PUSH_SYNC_KEY) === marker) return setStatus('on');
+    const response = await fetch(`${pushSettings().serverUrl.replace(/\/$/, '')}/schedule`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+    if (!response.ok) throw new Error(`the reminder server answered ${response.status}`);
+    localStorage.setItem(PUSH_SYNC_KEY, marker);
+    if (!times.length) { await sub.unsubscribe().catch(() => {}); localStorage.removeItem(PUSH_SYNC_KEY); }
+    return setStatus('on');
+  } catch (error) {
+    console.warn('Push reminders not updated:', error);
+    return setStatus('error', String(error?.message || error).slice(0, 160));
+  }
+}
+// Stops notifications for this device (used when all local data is cleared).
+async function stopPushReminders() {
+  localStorage.removeItem(PUSH_SYNC_KEY);
+  if (!pushSupported() || !pushConfigured()) return;
+  try {
+    const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+    if (!sub) return;
+    await fetch(`${pushSettings().serverUrl.replace(/\/$/, '')}/schedule`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint: sub.endpoint, tz: 'UTC', times: [] }) }).catch(() => {});
+    await sub.unsubscribe();
+  } catch { /* best effort */ }
+}
+
 /* ---------- First-launch invitation to allow notifications ---------- */
 // Browsers only show their permission prompt after a tap, so the app first shows its own invitation.
 // "Not now" asks again after 7 days, at most 3 times; once the browser has an answer it never asks.
@@ -158,6 +181,7 @@ function maybeInviteNotifications() {
     if (page === 'reminders') render();
     if (notificationPermission() === 'granted') {
       toast('The universe is listening ✨ Reminders are on.');
+      syncReminderSchedule({ force: true });
       await showSystemNotification('Manifest & Bloom', 'The universe is listening ✨ Your reminders are on.', 'reminders', 'welcome');
     } else toast('Notifications are off. You can allow them later in your phone settings.');
   };
@@ -170,10 +194,16 @@ function maybeInviteNotifications() {
 function startReminderClock() {
   setTimeout(maybeInviteNotifications, 1200);
   checkReminders();
-  setInterval(() => checkReminders(), 20000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkReminders(); });
-  // Tapping a notification opens the matching page.
+  syncReminderSchedule().catch(() => {});
+  setInterval(() => {
+    checkReminders();
+    if (reminderName() !== lastMirroredName) writeReminderMirror(); // the greeting uses the latest name
+  }, 20000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { checkReminders(); syncReminderSchedule().catch(() => {}); } });
   navigator.serviceWorker?.addEventListener?.('message', event => {
+    // A push arrived while the app is on screen: show the reminder here (with music if chosen).
+    if (event.data?.type === 'reminder-push') { checkReminders(); return; }
+    // Tapping a notification opens the matching page.
     const target = event.data?.type === 'open-page' ? String(event.data.page || '') : '';
     if (target && page !== 'welcome' && document.querySelector(`#nav [data-page="${CSS.escape(target)}"]`)) setPage(target);
   });
@@ -266,7 +296,7 @@ function addReminder() {
   const used = new Set(r.personal.map(x => x.kind));
   const kind = ['manifestation', 'journaling', 'gratitude', 'affirmation'].find(k => !used.has(k)) || 'custom';
   r.personal.push({ id: newReminderId(), kind, label: '', time: kind === 'journaling' ? '21:00' : '08:00', enabled: true, alarm: false });
-  save(); render();
+  remindersChanged();
 }
 function updateReminder(id, field, value) {
   const rem = remindersState().personal.find(x => x.id === id);
@@ -276,24 +306,24 @@ function updateReminder(id, field, value) {
   if (field === 'label') rem.label = cleanLabel(value);
   if (field === 'enabled' || field === 'alarm') rem[field] = value === true;
   for (const key of Object.keys(remindersState().fired)) if (key.startsWith(`${id}@`)) delete remindersState().fired[key];
-  save(); render();
+  remindersChanged();
 }
 function deleteReminder(id) {
   const r = remindersState();
   r.personal = r.personal.filter(x => x.id !== id);
-  save(); render(); toast('Reminder removed');
+  remindersChanged(); toast('Reminder removed');
 }
 function toggleAngelTime(time, on) {
   const r = remindersState();
   if (!ANGEL_TIMES.some(a => a.time === time)) return;
   r.angel[time] = on === true;
-  save(); render(); toast(on ? `${formatTime12(time)} affirmation on ✦` : `${formatTime12(time)} affirmation off`);
+  remindersChanged(); toast(on ? `${formatTime12(time)} affirmation on ✦` : `${formatTime12(time)} affirmation off`);
 }
 async function enableNotifications() {
   if (notificationPermission() === 'unsupported') { toast('This browser cannot show notifications.'); return; }
   try { await Notification.requestPermission(); } catch { /* handled below */ }
   render();
-  if (notificationPermission() === 'granted') await showSystemNotification('Manifest & Bloom', `${reminderGreeting()}, notifications are on ✨`, 'reminders', 'test');
+  if (notificationPermission() === 'granted') { syncReminderSchedule({ force: true }); await showSystemNotification('Manifest & Bloom', `${reminderGreeting()}, notifications are on ✨`, 'reminders', 'test'); }
   else toast('Notifications are blocked. You can allow them in your phone or browser settings.');
 }
 async function testReminder() {
@@ -371,9 +401,17 @@ function renderReminderRow(rem) {
 }
 function renderRemindersPage(root) {
   const r = remindersState(), permission = notificationPermission(), date = today();
+  const closedAppText = () => permission !== 'granted' ? 'Once notifications are allowed, reminders pop up even when the app is closed.' : ({
+    on: 'Reminders pop up on your screen at their time, even when the app is closed ✓. Alarm music plays when the app is open; otherwise your phone’s notification sound is used.',
+    checking: 'Setting up notifications for when the app is closed…',
+    unconfigured: 'Reminders pop up while the app is open. To be reminded when it is closed, add them to your phone calendar below: your calendar app notifies you at the exact time.',
+    unsupported: 'This browser cannot receive notifications when the app is closed. Use the phone calendar below.',
+    'needs-permission': 'Allow notifications to get reminders when the app is closed.',
+    error: `Could not reach the reminder server (${pushStatus.message}). Reminders still appear while the app is open; it will retry automatically.`,
+  })[pushStatus.state] || '';
   const permissionText = { granted: 'Notifications are on ✓', denied: 'Notifications are blocked. Allow them in your phone settings (Apps → Bloom → Notifications) or the browser’s site settings.', default: 'Allow notifications so reminders can pop up.', unsupported: 'This browser cannot show notifications; reminders will appear inside the app.' }[permission];
   root.innerHTML = header('GENTLE NUDGES, GOOD VIBES', 'Reminders & alarms', `Choose when you would like a loving nudge. ${reminderName() ? `Every reminder greets you by name, ${esc(reminderName())}.` : 'Add your name in Profile and every reminder greets you by it.'}`, '<button class="btn primary" onclick="addReminder()">+ Add reminder</button>') + `
-  <div class="card reminder-status"><div><strong>${esc(permissionText)}</strong><p class="tiny">While the app is open, reminders pop up with a notification and can ring with your music. To get them when the app is closed, add them to your phone calendar below.</p></div>
+  <div class="card reminder-status"><div><strong>${esc(permissionText)}</strong><p class="tiny">${esc(closedAppText())}</p></div>
     <div class="account-actions">${permission === 'default' ? '<button class="btn primary" onclick="enableNotifications()">Allow notifications</button>' : ''}<button class="btn ghost" onclick="testReminder()">Try a reminder now</button></div></div>
   <div class="grid stack-gap">
     <div class="card span-7"><div class="card-top"><h3>Your reminders</h3><span class="soft-icon">⏰</span></div>
@@ -391,8 +429,8 @@ function renderRemindersPage(root) {
       <p>A short affirmation at the magic times, a different one every day.</p>
       <div class="angel-grid">${ANGEL_TIMES.map((a, slot) => `<label class="angel-tile${r.angel[a.time] ? '' : ' off'}"><span class="angel-head"><strong>${a.label}</strong><span class="switch"><input type="checkbox" ${r.angel[a.time] ? 'checked' : ''} onchange="toggleAngelTime('${a.time}',this.checked)" aria-label="${a.label} affirmation"><span></span></span></span><em>“${esc(affirmationFor(date, slot))}”</em><small>Today’s affirmation</small></label>`).join('')}</div>
     </div>
-    <div class="card span-12"><div class="card-top"><h3>Get reminders when the app is closed</h3><span class="soft-icon">▦</span></div>
-      <p>Your phone’s calendar can deliver these reminders at the exact time, even when Manifest & Bloom is closed. This adds your personal reminders and the affirmations you have switched on, with a different affirmation for each day of the week.</p>
+    <div class="card span-12"><div class="card-top"><h3>${pushStatus.state === 'on' ? 'Also add them to my calendar (optional)' : 'Get reminders when the app is closed'}</h3><span class="soft-icon">▦</span></div>
+      <p>${pushStatus.state === 'on' ? 'A backup for phones where notifications are limited: your calendar app reminds you at the exact time too.' : 'Your phone’s own calendar app reminds you at the exact time, even when Manifest & Bloom is closed. It works offline and costs nothing.'} This adds your personal reminders and the affirmations you have switched on, with a different affirmation for each day of the week.</p>
       <button class="btn primary stack-gap" onclick="downloadReminderCalendar()">Add to my phone calendar</button>
       <details class="stack-gap"><summary>How to add it</summary><ol class="muted">
         <li>Tap <strong>Add to my phone calendar</strong> and open the downloaded file <em>manifest-and-bloom-reminders.ics</em>.</li>

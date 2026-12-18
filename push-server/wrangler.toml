@@ -1,0 +1,22 @@
+# Manifest & Bloom reminder push server (Cloudflare Workers free plan). See README.md.
+name = "manifest-bloom-push"
+main = "worker.js"
+compatibility_date = "2026-11-01"
+
+[triggers]
+crons = ["* * * * *"]   # every minute
+
+[vars]
+ALLOWED_ORIGINS = "https://deepthi0809.github.io,http://localhost:4173,http://127.0.0.1:4173"
+VAPID_SUBJECT = "https://deepthi0809.github.io/manifestly-site/"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "manifest-bloom-push"
+database_id = "PASTE_DATABASE_ID_HERE"
+
+# After the first successful deploy, remove the # from the next three lines and deploy again.
+# It lets one minute send more than 40 notifications (needed once you have many users).
+# [[services]]
+# binding = "SELF"
+# service = "manifest-bloom-push"

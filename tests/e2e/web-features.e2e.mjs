@@ -87,6 +87,32 @@ const failed = await withBrowser(async b => {
   check('calendar lines are folded to the iCalendar limit', cal.split('\r\n').every(l => Buffer.byteLength(l) <= 75) && cal.endsWith('\r\n'));
   await b.eval(`toggleAngelTime('15:33',true);state.reminders=null;save();render()`);
 
+  // Notifications when the app is closed (push)
+  await b.send('Browser.setPermission', { permission: { name: 'notifications' }, setting: 'granted', origin: b.base.replace(/\/$/, '') });
+  await b.eval(`setPage('reminders')`); await b.sleep(300);
+  check('without a server, the page points to the phone calendar for closed-app reminders', await b.eval(`pushStatus.state==='unconfigured'||(syncReminderSchedule().then(()=>pushStatus.state==='unconfigured'))`) && await b.eval(`(render(),document.querySelector('.reminder-status .tiny').textContent.includes('add them to your phone calendar')&&[...document.querySelectorAll('.card h3')].some(h=>h.textContent==='Get reminders when the app is closed'))`));
+  await b.send('ServiceWorker.enable'); await b.sleep(800);
+  const registrationId = b.events.filter(e => e.method === 'ServiceWorker.workerRegistrationUpdated').flatMap(e => e.params.registrations).find(r => r.scopeURL === b.base && !r.isDeleted)?.registrationId;
+  check('service worker is registered for push', Boolean(registrationId));
+  await b.eval(`(async()=>{const d=new Date(),t=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');const r=remindersState();r.personal=[{id:'rem-push',kind:'gratitude',label:'',time:t,enabled:true,alarm:false}];r.fired={};save();await MediaStore.delete('reminder-shown');await writeReminderMirror()})()`);
+  check('reminder settings are saved where the service worker can read them', await b.eval(`MediaStore.get('reminder-config').then(c=>c.name==='Ana María'&&c.personal[0].id==='rem-push'&&c.angel['11:11']===true)`));
+  const deliverPush = () => b.send('ServiceWorker.deliverPushMessage', { origin: b.base.replace(/\/$/, ''), registrationId, data: '' });
+  await b.eval(`document.querySelector('#toast').textContent=''`);
+  await deliverPush(); await b.sleep(1200);
+  check('a push while the app is open shows the reminder in the app', await b.eval(`document.querySelector('#toast').textContent.includes("Hi Ana María, it's your gratitude time")&&state.reminders.fired['rem-push@'+today()]===true`), await b.eval(`document.querySelector('#toast').textContent`));
+  check('the service worker is told it was shown', await b.eval(`MediaStore.get('reminder-shown').then(s=>s['rem-push@'+today()]===true)`));
+  // Close the app, then push: the service worker itself must handle it.
+  await b.eval(`(async()=>{state.reminders.fired={};save();await MediaStore.delete('reminder-shown')})()`);
+  await b.send('Page.navigate', { url: 'about:blank' }); await b.sleep(1500);
+  const sentAt = Date.now();
+  await deliverPush(); await b.sleep(2000);
+  await b.open('privacy.html'); // same site, without the app, so nothing else marks reminders as shown
+  const shownByWorker = await b.eval(`new Promise(res=>{const q=indexedDB.open('manifestly-media');q.onsuccess=()=>{const g=q.result.transaction('images').objectStore('images').get('reminder-shown');g.onsuccess=()=>res(g.result||{})}})`);
+  const todayKey = await b.eval(`(()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')})()`);
+  check('with the app closed, the service worker shows the due reminder', shownByWorker[`rem-push@${todayKey}`] === true && shownByWorker.__last >= sentAt, JSON.stringify(shownByWorker));
+  await b.open(); await b.sleep(500);
+  await b.eval(`(async()=>{state.reminders=null;save();await MediaStore.delete('reminder-shown');await writeReminderMirror();render()})()`);
+
   // Mood & reflection
   await b.eval(`setPage('mood')`); await b.sleep(300);
   check('mood page renders all mood options', await b.eval(`document.querySelectorAll('.mood-chip').length===BloomInsights.MOODS.length`));
@@ -135,7 +161,7 @@ const failed = await withBrowser(async b => {
   check('clearing moods keeps journal entries', await b.eval(`state.moodCheckins.length===0&&state.scripts.length===2`));
 
   // Vision images live in IndexedDB, not localStorage
-  const idbCount = `MediaStore.keys().then(k=>k.length)`;
+  const idbCount = `MediaStore.keys().then(k=>k.filter(x=>String(x).startsWith('img-')).length)`;
   await b.eval(`window.confirm=()=>true;setPage('vision');openForm('vision')`); await b.sleep(300);
   await b.setFile('#entryForm input[name=file]', path.resolve('icons/icon-192.png'));
   await b.eval(`document.querySelector('#entryForm [name=caption]').value='Sunrise';document.querySelector('#entryForm').requestSubmit()`); await b.sleep(1500);

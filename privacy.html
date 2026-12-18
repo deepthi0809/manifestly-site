@@ -43,12 +43,15 @@
 <ul>
 <li><strong>Google Firebase</strong> (Authentication, Cloud Firestore, Cloud Functions) hosts account data. See the <a href="https://firebase.google.com/support/privacy" rel="noopener">Firebase privacy information</a>.</li>
 <li><strong>Google Sign-In</strong>, if you choose it.</li>
+<li><strong>Cloudflare Workers</strong> runs the reminder server described in section 6 and stores the push address, time zone and reminder times. See the <a href="https://www.cloudflare.com/privacypolicy/" rel="noopener">Cloudflare privacy policy</a>.</li>
+<li><strong>Your browser's push service</strong> (Google Firebase Cloud Messaging for Chrome on Android) delivers the empty reminder signals.</li>
 <li><strong>Google Fonts and Google's CDN</strong> deliver fonts and the Firebase web library to the website. Like any website request, this reveals your IP address to Google.</li>
 <li><strong>GitHub Pages</strong> hosts the website.</li>
 </ul>
 
 <h2>6. Reminders and notifications</h2>
-<p>Reminders, the 11:11 / 3:33 affirmations and any alarm music you choose are kept only on your device. They appear while the app is open, or through calendar events you choose to add to your own calendar app. No reminder content or music is sent to us or to any server.</p>
+<p>Your reminders, their wording, your name, the 11:11 / 3:33 affirmations and any alarm music you choose are kept only on your device.</p>
+<p>If you allow notifications, the app registers with your browser's push service and sends our reminder server only: an anonymous push address created by your browser, your time zone, and the times of the reminders you switched on (for example 09:00 and 11:11). It does not receive your name, the reminder wording, your journal or any account details. At each time, the server sends an empty signal through your browser's push service (on Android, Google Firebase Cloud Messaging), and the app on your phone shows the reminder it has stored. Turning a reminder off removes its time from the server; turning all of them off, clearing the app's data or not opening the app for 60 days removes your push address entirely. You can also add reminders to your own calendar app instead.</p>
 
 <h2>7. Retention and deletion</h2>
 <ul>

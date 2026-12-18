@@ -23,3 +23,8 @@ twa/*.keystore
 twa/*.jks
 twa/signing-key-info.txt
 twa/output/
+
+# Push server private key and local Cloudflare files
+push-server/vapid-private.jwk.json
+push-server/.wrangler/
+push-server/.dev.vars

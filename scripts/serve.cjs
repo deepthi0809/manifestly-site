@@ -12,7 +12,7 @@ const types = {
   '.json': 'application/json; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.ico': 'image/x-icon',
 };
 // Only website files are served; the app source, functions and config stay private.
-const blocked = /^\/(functions\/|scripts\/|tests\/|twa\/|node_modules\/|\.)/;
+const blocked = /^\/(functions\/|push-server\/|scripts\/|tests\/|twa\/|node_modules\/|\.)/;
 
 http.createServer((req, res) => {
   let pathname;

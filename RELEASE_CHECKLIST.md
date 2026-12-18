@@ -37,6 +37,10 @@ Firebase Console:
 - [ ] Authentication → Settings → Authorized domains includes `deepthi0809.github.io`. The app runs on this domain, so Google sign-in works inside the Android app with no SHA-1 or `google-services.json`.
 - [ ] Recommended: set a budget alert in Google Cloud Billing.
 
+## 1b. Reminder push server (free, one time)
+
+This makes reminders pop up when the app is closed. Follow [push-server/README.md](push-server/README.md): create a free Cloudflare account, create the database, upload the key, deploy, then put the server address into `push-config.js`. Until you do, reminders still work while the app is open.
+
 ## 2. Website (GitHub Pages)
 
 - [ ] Push `main`, but only after the rules are deployed.
@@ -81,7 +85,8 @@ Firebase Console:
   - Shared with third parties: **No**.
   - Encrypted in transit: **Yes**.
   - Users can request deletion: **Yes**, in the app and on the web.
-  - Not collected: location, contacts, photos and videos (images stay on the device), health data, financial info, device IDs, analytics and ads.
+  - Not collected: location, contacts, photos and videos (images stay on the device), health data, financial info, analytics and ads.
+  - **Device or other IDs: Collected** (all users who allow notifications), for *App functionality*; collection is optional (users choose whether to allow notifications). This is the browser push address used to deliver reminders. It is stored by the reminder server with the time zone and reminder times only.
 - [ ] Complete the content rating questionnaire. The target audience is **13+**, with no ads.
 - [ ] Store listing:
   - Icon: 512×512, from `icons/icon-512.png`.
@@ -97,7 +102,7 @@ Firebase Console:
 
 ## Known limitations (by design)
 
-- Reminders appear while the app is open, or through the downloadable calendar event. True background push would need Firebase Cloud Messaging and a push server.
+- Reminders pop up when the app is closed through the push server. Alarm music plays only while the app is open; with the app closed, the phone's notification sound is used. Phones with aggressive battery saving can delay notifications by a few minutes.
 - Local data lives in Chrome's storage for the site. Clearing Chrome's site data removes it, and uninstalling the app may not. The privacy policy states this.
 - The app does not encrypt local data. The privacy policy states this.
 - Bloom Play scores are reported by the client. The server caps rewards at 100 points and 200 synced sessions per day, but it cannot verify gameplay.
