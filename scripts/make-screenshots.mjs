@@ -25,6 +25,7 @@ const sample = `(() => {
 await withBrowser(async b => {
   await b.viewport(540, 960, true, 2);
   await b.open(); await b.eval('localStorage.clear()'); await b.open();
+  await b.eval(`document.querySelector('.notify-dialog [data-later]')?.click()`);
   await b.eval(`document.querySelector('#welcomeName').value='Maya';continueAsGuest()`); await b.sleep(400);
   await b.eval(sample);
   const shots = [['home', 'phone-1-home'], ['mood', 'phone-2-mood'], ['insights', 'phone-3-insights'], ['gratitude', 'phone-4-gratitude'], ['goals', 'phone-5-goals']];

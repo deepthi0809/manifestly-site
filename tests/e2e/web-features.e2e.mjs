@@ -10,8 +10,21 @@ const { check, done } = reporter();
 
 const failed = await withBrowser(async b => {
   await b.viewport(1366, 900);
+  const permissionSet = await b.send('Browser.setPermission', { permission: { name: 'notifications' }, setting: 'prompt', origin: b.base.replace(/\/$/, '') });
   await b.open(); await b.eval('localStorage.clear()'); await b.open();
   check('fresh visit shows welcome', await b.eval(`page==='welcome'`));
+
+  // First launch: invitation to allow notifications
+  check('browser has not been asked about notifications yet', !permissionSet.error && await b.eval(`notificationPermission()`) === 'default', permissionSet.error?.message);
+  check('first launch invites the user to allow notifications', await b.eval(`document.querySelector('dialog.notify-dialog')?.open===true&&document.querySelector('#notifyTitle').textContent==='Allow notifications to get reminders from the universe'`));
+  await b.eval(`document.querySelector('.notify-dialog [data-later]').click()`); await b.sleep(200);
+  check('Not now closes it and is remembered', await b.eval(`!document.querySelector('dialog.notify-dialog')&&readNotifyInvite().count===1`));
+  await b.open();
+  check('it is not shown again on the next launch', await b.eval(`!document.querySelector('dialog.notify-dialog')`));
+  check('it asks again only after 7 days, at most 3 times', await b.eval(`!shouldInviteNotifications()&&shouldInviteNotifications(Date.now()+7*864e5+1000)&&(localStorage.setItem(NOTIFY_INVITE_KEY,JSON.stringify({askedAt:'2020-01-01T00:00:00Z',count:3})),!shouldInviteNotifications())`));
+  await b.eval(`localStorage.removeItem(NOTIFY_INVITE_KEY);window.__asked=0;Notification.requestPermission=async()=>{__asked++;return 'default'};maybeInviteNotifications()`); await b.sleep(100);
+  await b.eval(`document.querySelector('.notify-dialog [data-allow]').click()`); await b.sleep(300);
+  check('Allow opens the real permission prompt', await b.eval(`__asked===1&&!document.querySelector('dialog.notify-dialog')`));
   await b.eval(`document.querySelector('#welcomeName').value='Ana María';continueAsGuest()`); await b.sleep(400);
   check('guest reaches home', await b.eval(`page==='home'`));
   check('shared insights module loaded', await b.eval(`Array.isArray(window.BloomInsights?.MOODS)`));

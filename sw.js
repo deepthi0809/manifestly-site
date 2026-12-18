@@ -1,4 +1,4 @@
-const CACHE='manifestly-static-v12';
+const CACHE='manifestly-static-v13';
 const ASSETS=['./','./index.html','./style.css','./bloom-play.js','./app.js','./firebase-boot.js','./firebase-web.js','./lib/profileName.js','./lib/bloomInsights.js','./growth.js','./reminders.js','./media-store.js','./manifest.json','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-maskable-512.png','./privacy.html','./delete-account.html','./legal.css'];
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key.startsWith('manifestly-static-')&&key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));

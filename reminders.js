@@ -128,7 +128,47 @@ async function showSystemNotification(title, body, target, tag = 'manifest-bloom
     return true;
   } catch (error) { console.warn('Notification not shown:', error); return false; }
 }
+/* ---------- First-launch invitation to allow notifications ---------- */
+// Browsers only show their permission prompt after a tap, so the app first shows its own invitation.
+// "Not now" asks again after 7 days, at most 3 times; once the browser has an answer it never asks.
+const NOTIFY_INVITE_KEY = 'manifestly-notify-invite-v1';
+const NOTIFY_INVITE_GAP_MS = 7 * 24 * 60 * 60 * 1000;
+function readNotifyInvite() { try { const v = JSON.parse(localStorage.getItem(NOTIFY_INVITE_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } }
+function shouldInviteNotifications(now = Date.now()) {
+  if (notificationPermission() !== 'default') return false;
+  const info = readNotifyInvite();
+  if ((info.count || 0) >= 3) return false;
+  return !info.askedAt || now - Date.parse(info.askedAt) >= NOTIFY_INVITE_GAP_MS;
+}
+function maybeInviteNotifications() {
+  if (!shouldInviteNotifications() || document.querySelector('dialog[open]')) return false;
+  const info = readNotifyInvite();
+  localStorage.setItem(NOTIFY_INVITE_KEY, JSON.stringify({ askedAt: new Date().toISOString(), count: (info.count || 0) + 1 }));
+  const d = document.createElement('dialog');
+  d.className = 'confirm-dialog notify-dialog';
+  d.setAttribute('aria-labelledby', 'notifyTitle');
+  d.innerHTML = `<div class="notify-glow" aria-hidden="true">✦</div><h3 id="notifyTitle">Allow notifications to get reminders from the universe</h3>
+    <p>Gentle nudges for your manifestation and journaling time, and a good-vibes affirmation at 11:11&nbsp;AM, 3:33&nbsp;PM and 11:11&nbsp;PM. You can change this any time in Reminders &amp; alarms.</p>
+    <div class="dialog-actions"><button type="button" class="btn ghost" data-later>Not now</button><button type="button" class="btn primary" data-allow>Allow notifications</button></div>`;
+  const finish = () => { if (d.open) d.close(); d.remove(); if (page === 'reminders') render(); };
+  d.querySelector('[data-later]').onclick = () => { finish(); toast('No problem. Turn notifications on any time in Reminders & alarms.'); };
+  d.querySelector('[data-allow]').onclick = async () => {
+    finish();
+    try { await Notification.requestPermission(); } catch { /* answered below */ }
+    if (page === 'reminders') render();
+    if (notificationPermission() === 'granted') {
+      toast('The universe is listening ✨ Reminders are on.');
+      await showSystemNotification('Manifest & Bloom', 'The universe is listening ✨ Your reminders are on.', 'reminders', 'welcome');
+    } else toast('Notifications are off. You can allow them later in your phone settings.');
+  };
+  d.addEventListener('cancel', finish);
+  document.body.appendChild(d);
+  d.showModal();
+  return true;
+}
+
 function startReminderClock() {
+  setTimeout(maybeInviteNotifications, 1200);
   checkReminders();
   setInterval(() => checkReminders(), 20000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkReminders(); });
