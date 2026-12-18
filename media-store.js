@@ -56,7 +56,15 @@ async function deleteImageIfUnused(id) {
   await MediaStore.delete(id).catch(() => {});
   const url = mediaUrls.get(id); if (url) { URL.revokeObjectURL(url); mediaUrls.delete(id); }
 }
+// Removes vision-board images only (keys start with "img-"); alarm music is kept.
 async function clearAllImages() {
+  for (const url of mediaUrls.values()) URL.revokeObjectURL(url);
+  mediaUrls.clear();
+  if (!MediaStore.available) return;
+  try { for (const key of await MediaStore.keys()) if (String(key).startsWith('img-')) await MediaStore.delete(key); } catch { /* best effort */ }
+}
+// Removes everything this site keeps in IndexedDB: images and alarm music.
+async function clearAllMedia() {
   for (const url of mediaUrls.values()) URL.revokeObjectURL(url);
   mediaUrls.clear();
   if (MediaStore.available) await MediaStore.clear().catch(() => {});

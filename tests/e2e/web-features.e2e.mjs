@@ -16,17 +16,63 @@ const failed = await withBrowser(async b => {
   check('guest reaches home', await b.eval(`page==='home'`));
   check('shared insights module loaded', await b.eval(`Array.isArray(window.BloomInsights?.MOODS)`));
 
-  // Gentle reminder: fires once when no practice yet today and time has passed.
+  // Reminders & alarms
   await b.eval(`setPage('settings')`); await b.sleep(300);
-  check('reminder card on settings', await b.eval(`Boolean(document.querySelector('#reminderEnabled'))`));
-  await b.eval(`document.querySelector('#reminderTime').value='00:00';document.querySelector('#reminderEnabled').checked=true;void saveReminder()`); await b.sleep(800);
-  check('reminder preference saved', await b.eval(`state.reminder.enabled===true&&state.reminder.time==='00:00'`));
-  await b.eval(`setPage('home')`); await b.eval('checkGentleReminder()');
-  check('reminder shown when nothing done today', await b.eval(`document.querySelector('#toast').textContent.includes('A moment for yourself')&&state.reminder.lastShown===today()`));
-  await b.eval(`document.querySelector('#toast').textContent='';checkGentleReminder()`);
-  check('reminder not repeated the same day', await b.eval(`document.querySelector('#toast').textContent===''`));
-  const ics = await b.eval(`new Promise(r=>{const o=URL.createObjectURL;URL.createObjectURL=blob=>{blob.text().then(r);URL.createObjectURL=o;return o(blob)};downloadReminderCalendar()})`);
-  check('calendar reminder is a valid daily iCalendar event', /BEGIN:VCALENDAR/.test(ics) && /RRULE:FREQ=DAILY/.test(ics) && /DTSTART:\d{8}T000000/.test(ics) && ics.includes('\r\n'));
+  check('settings links to reminders', await b.eval(`[...document.querySelectorAll('#content button')].some(x=>x.textContent==='Open reminders')`));
+  await b.eval(`state.reminder={enabled:true,time:'07:30',lastShown:''};state.reminders=null;remindersState()`);
+  check('earlier single reminder is carried over', await b.eval(`state.reminder===undefined&&state.reminders.personal.length===1&&state.reminders.personal[0].time==='07:30'&&state.reminders.personal[0].kind==='journaling'`));
+  await b.eval(`state.reminders=null;save();setPage('reminders')`); await b.sleep(300);
+  check('angel-number times are on by default', await b.eval(`document.querySelectorAll('.angel-tile').length===3&&Object.values(remindersState().angel).every(Boolean)`));
+  await b.eval(`document.querySelector('.page-title').parentElement.querySelector('button.primary').click()`); await b.sleep(200);
+  check('adding a reminder greets the user by name', await b.eval(`document.querySelector('.reminder-preview').textContent.includes("Hi Ana María, it's your manifestation time")`), await b.eval(`document.querySelector('.reminder-preview')?.textContent`));
+  await b.eval(`(()=>{const s=document.querySelector('.reminder-kind');s.value='journaling';s.dispatchEvent(new Event('change'))})()`); await b.sleep(150);
+  await b.eval(`(()=>{const t=document.querySelector('.reminder-time');t.value='21:30';t.dispatchEvent(new Event('change'))})()`); await b.sleep(150);
+  check('reminder type and time can be changed', await b.eval(`state.reminders.personal[0].kind==='journaling'&&state.reminders.personal[0].time==='21:30'&&document.querySelector('.reminder-preview').textContent.includes("it's your journaling time")`));
+  await b.eval(`(()=>{const s=document.querySelector('.reminder-kind');s.value='custom';s.dispatchEvent(new Event('change'))})()`); await b.sleep(150);
+  await b.eval(`(()=>{const t=document.querySelector('.reminder-row input[type=text]');t.value='  time to <b>shine</b>  ';t.dispatchEvent(new Event('change'))})()`); await b.sleep(150);
+  check('own words are shown as text, not HTML', await b.eval(`!document.querySelector('.reminder-preview b')&&document.querySelector('.reminder-preview').textContent.includes('Hi Ana María, time to <b>shine</b>')`));
+  check('reminders are saved on the device', await b.eval(`JSON.parse(localStorage.getItem('manifestly-v2')).reminders.personal[0].time==='21:30'`));
+  const angelDue = await b.eval(`dueReminders(new Date(2026,11,18,11,12)).map(x=>x.key+'|'+x.body)`);
+  check('11:11 AM affirmation is due at 11:11', angelDue.length === 1 && angelDue[0].startsWith('angel-11:11@2026-12-18|') && await b.eval(`GOOD_VIBES.includes(${JSON.stringify(angelDue[0].split('|')[1])})`), angelDue.join());
+  check('3:33 PM and 11:11 PM affirmations are due at their times', await b.eval(`dueReminders(new Date(2026,11,18,15,33)).some(x=>x.key.startsWith('angel-15:33'))&&dueReminders(new Date(2026,11,18,23,11)).some(x=>x.key.startsWith('angel-23:11'))`));
+  check('nothing is due a few minutes later', await b.eval(`dueReminders(new Date(2026,11,18,11,15)).length===0`));
+  check('the three daily affirmations are different', await b.eval(`new Set([0,1,2].map(i=>affirmationFor('2026-12-18',i))).size===3&&affirmationFor('2026-12-18',0)!==affirmationFor('2026-12-19',0)`));
+  await b.eval(`document.querySelector('#toast').textContent='';checkReminders(new Date(2026,11,18,11,11))`); await b.sleep(200);
+  check('an affirmation appears at 11:11', await b.eval(`GOOD_VIBES.includes(document.querySelector('#toast').textContent)&&state.reminders.fired['angel-11:11@2026-12-18']===true`));
+  check('it is not repeated the same day', await b.eval(`checkReminders(new Date(2026,11,18,11,12)).length===0`));
+  await b.eval(`toggleAngelTime('15:33',false)`); await b.sleep(150);
+  check('an angel time can be switched off', await b.eval(`state.reminders.angel['15:33']===false&&dueReminders(new Date(2026,11,18,15,33)).length===0&&document.querySelectorAll('.angel-tile.off').length===1`));
+  await b.eval(`(()=>{const s=document.querySelector('.reminder-kind');s.value='manifestation';s.dispatchEvent(new Event('change'))})()`); await b.sleep(150);
+  check('personal reminder is due at its time', await b.eval(`dueReminders(new Date(2026,11,18,21,31)).some(x=>x.body==="Hi Ana María, it's your manifestation time ✨"&&x.page==='369')`));
+
+  // Alarm with the user's own music
+  const wav = path.join(os.tmpdir(), `mb-alarm-${Date.now()}.wav`);
+  { const rate = 8000, n = rate / 2, buf = Buffer.alloc(44 + n); buf.write('RIFF', 0); buf.writeUInt32LE(36 + n, 4); buf.write('WAVEfmt ', 8); buf.writeUInt32LE(16, 16); buf.writeUInt16LE(1, 20); buf.writeUInt16LE(1, 22); buf.writeUInt32LE(rate, 24); buf.writeUInt32LE(rate, 28); buf.writeUInt16LE(1, 32); buf.writeUInt16LE(8, 34); buf.write('data', 36); buf.writeUInt32LE(n, 40); for (let i = 0; i < n; i++) buf[44 + i] = 128 + Math.round(60 * Math.sin(i / 4)); fs.writeFileSync(wav, buf); }
+  await b.setFile('input[type=file][onchange^="chooseAlarmSound"]', wav); await b.sleep(800);
+  check('alarm music is saved on the device', await b.eval(`(async()=>state.reminders.sound?.name.startsWith('mb-alarm-')&&!!(await MediaStore.get('sound-alarm'))&&document.querySelector('.sound-name').textContent.includes('mb-alarm-'))()`));
+  await b.eval(`MediaStore.put('img-test-1',new Blob(['x'],{type:'image/png'}))`);
+  await b.eval(`clearAllImages()`);
+  check('clearing images keeps the alarm music', await b.eval(`(async()=>!!(await MediaStore.get('sound-alarm'))&&!(await MediaStore.get('img-test-1')))()`));
+  await b.eval(`updateReminder(state.reminders.personal[0].id,'alarm',true)`); await b.sleep(150);
+  await b.eval(`checkReminders(new Date(2026,11,18,21,30))`); await b.sleep(800);
+  check('alarm reminder opens the alarm with the message', await b.eval(`document.querySelector('dialog.alarm-dialog')?.open===true&&document.querySelector('.alarm-dialog h3').textContent.includes('Hi Ana María')&&document.querySelector('.alarm-time').textContent==='9:30 PM'`));
+  check('alarm uses the chosen music', await b.eval(`!!alarmAudio&&alarmAudio.src.startsWith('blob:')&&alarmAudio.loop===true`));
+  await b.eval(`document.querySelector('.alarm-dialog [data-stop]').click()`); await b.sleep(200);
+  check('Stop silences and closes the alarm', await b.eval(`!document.querySelector('dialog.alarm-dialog')&&alarmAudio===null`));
+  await b.eval(`removeAlarmSound()`); await b.sleep(300);
+  check('alarm music can be removed', await b.eval(`(async()=>state.reminders.sound===null&&!(await MediaStore.get('sound-alarm')))()`));
+  fs.rmSync(wav, { force: true });
+
+  // Phone calendar file
+  const cal = await b.eval(`buildReminderCalendar(new Date(2026,11,18,9,0))`);
+  const unfolded = cal.replace(/\r\n /g, '');
+  check('calendar file has the personal reminder daily at its time', /BEGIN:VCALENDAR/.test(cal) && /DTSTART:20261218T213000\r\nDURATION:PT5M\r\nRRULE:FREQ=DAILY\r\nSUMMARY:Hi Ana María\\, it's your manifestation time ✨/.test(unfolded));
+  check('calendar has 7 weekday affirmations for each switched-on time', (unfolded.match(/RRULE:FREQ=WEEKLY;BYDAY=/g) || []).length === 14 && (unfolded.match(/T111100/g) || []).length === 7 && (unfolded.match(/T231100/g) || []).length === 7 && !/T153300/.test(unfolded));
+  const summaries = [...unfolded.matchAll(/SUMMARY:11:11 ✦ ([^\r]*)/g)].map(m => m[1]);
+  check('weekday affirmations are all different', summaries.length === 14 && new Set(summaries).size === 14);
+  check('every event alerts at its exact time', (unfolded.match(/TRIGGER:PT0S/g) || []).length === 15);
+  check('calendar lines are folded to the iCalendar limit', cal.split('\r\n').every(l => Buffer.byteLength(l) <= 75) && cal.endsWith('\r\n'));
+  await b.eval(`toggleAngelTime('15:33',true);state.reminders=null;save();render()`);
 
   // Mood & reflection
   await b.eval(`setPage('mood')`); await b.sleep(300);
@@ -137,7 +183,7 @@ const failed = await withBrowser(async b => {
   // Layouts: no horizontal overflow on phone, tablet, laptop, desktop
   for (const [name, w, h, mobile] of [['phone', 390, 844, true], ['tablet', 820, 1180, true], ['laptop', 1280, 800, false], ['desktop', 1920, 1080, false]]) {
     await b.viewport(w, h, mobile);
-    for (const p of ['home', 'mood', 'insights', 'settings']) {
+    for (const p of ['home', 'mood', 'insights', 'reminders', 'settings']) {
       await b.eval(`setPage('${p}')`); await b.sleep(250);
       const overflow = await b.eval(`document.documentElement.scrollWidth-window.innerWidth`);
       check(`${name} ${w}px ${p}: no horizontal overflow`, overflow <= 1, `overflow ${overflow}px`);

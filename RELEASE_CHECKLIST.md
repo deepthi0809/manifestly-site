@@ -65,6 +65,7 @@ Firebase Console:
 - [ ] As a guest, add entries and then create an account: the entries are still there.
 - [ ] Vision board: add a photo, then close and reopen the app. The photo is still there.
 - [ ] Export a backup and import it again: no duplicates appear.
+- [ ] Reminders & alarms: allow notifications, tap **Try a reminder now** (a notification and the alarm appear). Choose alarm music and listen. Tap **Add to my phone calendar** and check the events arrive in the calendar app at the exact time with the app closed.
 - [ ] Delete a **disposable** test account, once keeping data and once clearing it. The account cannot sign in again.
 
 ## 6. Google Play Console

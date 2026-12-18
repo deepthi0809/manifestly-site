@@ -1,5 +1,5 @@
 /* Manifest & Bloom website: Mood & Reflection, Growth Insights, Monthly Bloom Report,
-   Gentle Reminders and journal-file import. Loaded before app.js; uses app.js globals
+   and journal-file import (reminders are in reminders.js). Loaded before app.js; uses app.js globals
    (state, bloomPlay, save, render, esc, header, card, empty, nice, toast, today) at call time.
    Everything here stays in this browser; nothing is uploaded. */
 let reportMonth = null;
@@ -8,7 +8,6 @@ let moodDraft = '';
 function growthEnsureState() {
   if (!Array.isArray(state.moodCheckins)) state.moodCheckins = [];
   state.moodCheckins = state.moodCheckins.filter(m => m && typeof m === 'object' && typeof m.mood === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(m.date || ''));
-  if (!state.reminder || typeof state.reminder !== 'object') state.reminder = { enabled: false, time: '20:00', lastShown: '' };
 }
 function growthInput() {
   growthEnsureState();
@@ -72,54 +71,6 @@ function renderInsightsPage(root) {
     <div class="report-grid">${stat('active days', c.activeDays)}${stat('journal entries', c.journal)}${stat('gratitude notes', c.gratitude)}${stat('mood check-ins', c.moodCheckins)}${stat('routine days', c.routineDays)}${stat('Bloom Play games', c.games)}${stat('goals added', c.goalsAdded)}${stat('goals achieved', c.goalsAchieved)}${stat('longest streak', report.longestStreak)}</div>
     ${report.moodBreakdown.length ? `<h4>Moods this month</h4>${report.moodBreakdown.map(m => `<div class="bar-row"><span>${esc(m.mood)}</span><div class="bar"><i style="width:${Math.round(m.count / report.moodBreakdown[0].count * 100)}%"></i></div><small>${m.count}</small></div>`).join('')}` : ''}
     <p class="tiny">Reports describe your own activity only. They are reflections, not predictions or guarantees.</p></div>`;
-}
-
-/* ---------- Gentle Reminders ---------- */
-// A website cannot notify you while it is closed without a push server, so reminders here are
-// (1) shown while the site is open and (2) optionally added to your own calendar as a daily event.
-function renderReminderCard() {
-  growthEnsureState();
-  const r = state.reminder, permission = typeof Notification === 'undefined' ? 'unsupported' : Notification.permission;
-  return `<div class="card"><h3>Gentle reminders</h3><p class="muted">While this website is open, a gentle reminder appears after your chosen time if you have not visited your practice that day. To be reminded when the site is closed, add a daily event to your own calendar.</p>
-  <label class="checkline"><input type="checkbox" id="reminderEnabled" ${r.enabled ? 'checked' : ''} onchange="saveReminder()"> Remind me while the site is open</label>
-  <label class="field-label" for="reminderTime">Reminder time</label><input type="time" id="reminderTime" value="${esc(r.time || '20:00')}" onchange="saveReminder()">
-  <p class="tiny">Browser notifications: ${permission === 'granted' ? 'allowed' : permission === 'denied' ? 'blocked in browser settings (in-page reminders still work)' : permission === 'unsupported' ? 'not supported by this browser' : 'not yet allowed'}.</p>
-  <button class="btn ghost" onclick="downloadReminderCalendar()">Add a daily reminder to my calendar</button></div>`;
-}
-async function saveReminder() {
-  growthEnsureState();
-  const enabled = Boolean(document.querySelector('#reminderEnabled')?.checked);
-  const time = /^\d{2}:\d{2}$/.test(document.querySelector('#reminderTime')?.value || '') ? document.querySelector('#reminderTime').value : '20:00';
-  state.reminder = { ...state.reminder, enabled, time };
-  save();
-  if (enabled && typeof Notification !== 'undefined' && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch { /* in-page reminder still works */ } }
-  render(); toast(enabled ? `Reminder set for ${time} ✦` : 'Reminder turned off');
-}
-function checkGentleReminder() {
-  try {
-    growthEnsureState();
-    const r = state.reminder, now = new Date();
-    if (!r.enabled || r.lastShown === today() || page === 'welcome') return;
-    const [h, m] = (r.time || '20:00').split(':').map(Number);
-    if (now.getHours() * 60 + now.getMinutes() < h * 60 + m) return;
-    if (window.BloomInsights.insights(growthInput(), today()).last7[6].active) return; // already showed up today
-    state.reminder = { ...r, lastShown: today() }; save();
-    const message = 'A moment for yourself: take a breath and return to your intentions.';
-    toast(message);
-    if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && document.visibilityState !== 'visible') new Notification('Manifest & Bloom', { body: message });
-  } catch (error) { console.warn('Reminder check skipped:', error); }
-}
-function downloadReminderCalendar() {
-  growthEnsureState();
-  const [h, m] = (state.reminder.time || '20:00').split(':');
-  const start = new Date(); start.setDate(start.getDate() + 1);
-  const ymd = `${start.getFullYear()}${String(start.getMonth() + 1).padStart(2, '0')}${String(start.getDate()).padStart(2, '0')}`;
-  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
-  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Manifest and Bloom//Gentle reminder//EN', 'BEGIN:VEVENT',
-    `UID:gentle-reminder-${Date.now()}@manifest-and-bloom`, `DTSTAMP:${stamp}`, `DTSTART:${ymd}T${h}${m}00`, 'DURATION:PT10M', 'RRULE:FREQ=DAILY',
-    'SUMMARY:A moment for yourself', 'DESCRIPTION:Take a breath and return to your intentions in Manifest & Bloom.',
-    'BEGIN:VALARM', 'TRIGGER:PT0M', 'ACTION:DISPLAY', 'DESCRIPTION:A moment for yourself', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })); a.download = 'manifest-and-bloom-reminder.ics'; a.click(); URL.revokeObjectURL(a.href);
 }
 
 /* ---------- Import a journal file (from this website or the Android app) ---------- */

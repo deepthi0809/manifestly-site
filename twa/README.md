@@ -25,7 +25,7 @@ The Play Store app is the website, opened full-screen in Chrome as a Trusted Web
 | Theme colour / Navigation bar colour | `#211a35` |
 | Background colour | `#f7f4fb` |
 | Display mode | Standalone |
-| Notification delegation | Off (the app does not use web push yet) |
+| Notification delegation | **On** (reminders and affirmations show as Bloom notifications) |
 | Location delegation | Off |
 | Google Play billing | Off |
 | Fallback behaviour | Custom Tabs |
